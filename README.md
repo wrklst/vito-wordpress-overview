@@ -82,14 +82,19 @@ versions. Sites of other projects are neither shown nor can they be checked.
 
 ## Development
 
-The plugin only resolves inside a VitoDeploy checkout. Copy it to
-`app/Vito/Plugins/Wrklst/VitoWordpressOverview` and run from the Vito root:
+The plugin only resolves inside a VitoDeploy checkout. `bin/ci` takes care of that: it keeps a checkout in `.vito/`,
+installs the plugin into it and runs what the GitHub workflow runs: code style, static analysis, the tests, and a
+check with cached routes and configuration, as Vito runs in production.
 
 ```sh
-composer dump-autoload
-php artisan test app/Vito/Plugins/Wrklst/VitoWordpressOverview/tests
-./vendor/bin/phpstan analyse -c app/Vito/Plugins/Wrklst/VitoWordpressOverview/phpstan.neon
-./vendor/bin/pint app/Vito/Plugins/Wrklst/VitoWordpressOverview --config app/Vito/Plugins/Wrklst/VitoWordpressOverview/pint.json
+bin/ci                  # against Vito 4.3.0
+VITO_REF=4.x bin/ci     # against the moving release branch
+```
+
+Run it before every push. To have git do that for you:
+
+```sh
+printf '#!/usr/bin/env bash\nexec "$(git rev-parse --show-toplevel)/bin/ci"\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
 ```
 
 ## License
