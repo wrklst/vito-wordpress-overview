@@ -13,8 +13,8 @@ without logging in to every site.
   themes have updates. Open a site to see which plugins and themes, with the installed and the new version.
 - Filters: all sites, sites with updates waiting, sites that are up to date, sites that could not be checked.
 - Checks all sites every hour, and on demand with "Check all now" or per site.
-- Shows the status of a site inside Vito, under **Features** of the site, and a summary of all WordPress sites of a
-  server under **Features** of the server.
+- Shows the status inside Vito: the **Features** page of a site shows its WordPress version and waiting updates, the
+  **Features** page of a server a summary of its WordPress sites. The action **Status** lists the details.
 - Sends a message to the notification channels of the project (Slack, Discord, Telegram, email) when a check finds
   updates that were not waiting before.
 - Finds WordPress on its own. Sites of the types WordPress, PHP and PHP Blank are asked on their server whether

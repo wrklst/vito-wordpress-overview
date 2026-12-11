@@ -206,10 +206,28 @@ test('the features of a server summarise its wordpress sites', function (): void
     wordpressRecord($this->site);
     Sanctum::actingAs($this->user, ['read']);
 
-    $form = $this->getJson(route('api.projects.servers.show', ['project' => $this->server->project_id, 'server' => $this->server->id]))
-        ->assertOk()->json('features.'.Plugin::FEATURE.'.actions.open.form');
+    $feature = $this->getJson(route('api.projects.servers.show', ['project' => $this->server->project_id, 'server' => $this->server->id]))
+        ->assertOk()->json('features.'.Plugin::FEATURE);
 
-    expect($form[0]['label'])->toBe('1 of 1 WordPress sites have updates waiting')->and($form[0]['description'])->toBe('shop.example: 1 plugin');
+    expect($feature['description'])->toStartWith('1 of 1 WordPress site with updates waiting: shop.example (1 plugin). Checked')
+        ->and($feature['actions']['open']['form'][0]['label'])->toBe('shop.example')
+        ->and($feature['actions']['open']['form'][0]['description'])->toContain('WordPress 6.8.1 on PHP 8.4.1')->toContain('WooCommerce 9.0.0 → 9.1.2');
+});
+
+test('the features page of a site shows its status without opening anything', function (): void {
+    wordpressRecord($this->site, ['plugins' => [], 'plugin_updates' => 0]);
+
+    $this->get(route('site-features', ['server' => $this->server, 'site' => $this->site]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('features.'.Plugin::FEATURE.'.description', fn (string $text): bool => str_starts_with($text, 'WordPress 6.8.1 on PHP 8.4.1. Up to date. Checked')));
+});
+
+test('the features page of a server shows the status of its sites without opening anything', function (): void {
+    wordpressRecord($this->site, ['plugins' => [], 'plugin_updates' => 0]);
+
+    $this->get(route('server-features', ['server' => $this->server]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('features.'.Plugin::FEATURE.'.description', fn (string $text): bool => str_starts_with($text, '1 WordPress site, up to date. Checked')));
 });
 
 test('vito still lists servers when the table of the plugin is missing', function (): void {

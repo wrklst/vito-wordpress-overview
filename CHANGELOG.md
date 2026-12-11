@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- The status is shown in the description line of the feature, on the Features page of a server or site, without
+  opening a dialog.
+- The status dialog of a server lists every WordPress site with its versions.
+
 ## 0.2.0
 
 - Sites are checked every hour instead of once a day (`check_interval_minutes`).

@@ -41,14 +41,14 @@ class StatusForm
                 return DynamicForm::make([self::field('status', 'No WordPress sites found on this server yet', 'Sites are checked every hour. Open the overview to check now.', false), self::link()]);
             }
 
-            $outdated = $records->filter->isOutdated();
-
-            $fields = [self::field(
-                'summary',
-                $outdated->isEmpty() ? "All {$records->count()} WordPress sites are up to date" : "{$outdated->count()} of {$records->count()} WordPress sites have updates waiting",
-                $outdated->map(fn (WordpressSite $record): string => $record->site->domain.': '.self::summary($record))->implode("\n") ?: null,
-                $outdated->isNotEmpty(),
-            )];
+            // One entry per site, the ones with updates first, so everything is readable in the dialog.
+            $fields = $records->sortByDesc(fn (WordpressSite $record): bool => $record->isOutdated())->take(40)
+                ->map(fn (WordpressSite $record): DynamicField => self::field(
+                    'site_'.$record->site_id,
+                    $record->site->domain,
+                    self::describe($record)[0].'. '.self::describe($record)[1],
+                    $record->isOutdated(),
+                ))->values()->all();
 
             return DynamicForm::make([...$fields, self::link()]);
         } catch (Throwable) {

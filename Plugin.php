@@ -15,7 +15,10 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Controllers\OverviewContr
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures\OpenOverview as OpenOverviewForServer;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\SiteFeatures\CheckNow;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\SiteFeatures\OpenOverview as OpenOverviewForSite;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Support\FeatureDescriptions;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Routing\Events\RouteMatched;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 
 class Plugin extends AbstractPlugin
@@ -45,6 +48,9 @@ class Plugin extends AbstractPlugin
         $this->registerRoutes();
         $this->registerFeatures();
         $this->registerSchedule();
+
+        // Show the current status in the description line of the feature, see FeatureDescriptions.
+        Event::listen(RouteMatched::class, static fn (RouteMatched $event) => FeatureDescriptions::apply($event->route));
     }
 
     public function install(): void
