@@ -11,9 +11,12 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures\OpenOverview;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -46,7 +49,7 @@ function wordpressRecord(Site $site, array $attributes = []): WordpressSite
 test('the overview lists wordpress sites with their waiting updates', function (): void {
     wordpressRecord($this->site, ['core_update_version' => '6.9', 'core_update_type' => 'major']);
 
-    $this->get(route('wordpress-overview.index'))
+    $this->get(Urls::index())
         ->assertOk()
         ->assertSee('shop.example')
         ->assertSee('6.8.1')
@@ -59,7 +62,7 @@ test('the overview lists wordpress sites with their waiting updates', function (
 test('sites that are not wordpress are hidden and counted', function (): void {
     wordpressRecord($this->site, ['status' => WordpressSite::NOT_WORDPRESS, 'wp_version' => null, 'plugins' => null, 'plugin_updates' => 0]);
 
-    $this->get(route('wordpress-overview.index'))
+    $this->get(Urls::index())
         ->assertOk()
         ->assertDontSee('shop.example')
         ->assertSee('1 site of these types does not run WordPress');
@@ -70,8 +73,8 @@ test('the filter shows only sites with updates waiting', function (): void {
     $current = Site::factory()->create(['server_id' => $this->server->id, 'type' => 'wordpress', 'domain' => 'current.example']);
     wordpressRecord($current, ['plugins' => [], 'plugin_updates' => 0]);
 
-    $this->get(route('wordpress-overview.index', ['show' => 'outdated']))->assertSee('shop.example')->assertDontSee('current.example');
-    $this->get(route('wordpress-overview.index', ['show' => 'current']))->assertSee('current.example')->assertDontSee('shop.example');
+    $this->get(Urls::index(['show' => 'outdated']))->assertSee('shop.example')->assertDontSee('current.example');
+    $this->get(Urls::index(['show' => 'current']))->assertSee('current.example')->assertDontSee('shop.example');
 });
 
 test('sites of projects the user is not a member of are not shown and cannot be checked', function (): void {
@@ -82,8 +85,8 @@ test('sites of projects the user is not a member of are not shown and cannot be 
     $foreign = Site::factory()->create(['server_id' => $server->id, 'type' => 'wordpress', 'domain' => 'foreign.example']);
     wordpressRecord($foreign);
 
-    $this->get(route('wordpress-overview.index'))->assertOk()->assertDontSee('foreign.example');
-    $this->post(route('wordpress-overview.check', ['site' => $foreign->id]))->assertNotFound();
+    $this->get(Urls::index())->assertOk()->assertDontSee('foreign.example');
+    $this->post(Urls::check($foreign->id))->assertNotFound();
 
     Queue::assertNothingPushed();
 });
@@ -91,13 +94,13 @@ test('sites of projects the user is not a member of are not shown and cannot be 
 test('guests cannot open the overview', function (): void {
     auth()->logout();
 
-    $this->get(route('wordpress-overview.index'))->assertRedirect();
+    $this->get(Urls::index())->assertRedirect();
 });
 
 test('checking all sites queues one check per site and marks them as being checked', function (): void {
     Queue::fake();
 
-    $this->post(route('wordpress-overview.check-all'))->assertRedirect(route('wordpress-overview.index'));
+    $this->post(Urls::checkAll())->assertRedirect(Urls::index());
 
     Queue::assertPushed(InspectSiteJob::class, fn (InspectSiteJob $job): bool => $job->siteId === $this->site->id);
     expect(WordpressSite::query()->where('site_id', $this->site->id)->value('status'))->toBe(WordpressSite::CHECKING);
@@ -148,7 +151,7 @@ test('the server feature opens the overview', function (): void {
     $this->withHeader('X-Inertia', 'true')
         ->post(route('server-features.action', ['server' => $this->server, 'feature' => Plugin::FEATURE, 'action' => 'open']))
         ->assertStatus(409)
-        ->assertHeader('X-Inertia-Location', route('wordpress-overview.index'));
+        ->assertHeader('X-Inertia-Location', Urls::index());
 });
 
 test('a site can be checked from its features', function (): void {
@@ -158,4 +161,25 @@ test('a site can be checked from its features', function (): void {
         ->assertSessionHas('success');
 
     Queue::assertPushed(InspectSiteJob::class);
+});
+
+test('vito can list servers and sites over the api with the plugin enabled', function (): void {
+    Sanctum::actingAs($this->user, ['read', 'write']);
+    $parameters = ['project' => $this->server->project_id, 'server' => $this->server->id];
+
+    $this->getJson(route('api.projects.servers', ['project' => $this->server->project_id]))->assertOk();
+    $this->getJson(route('api.projects.servers.show', $parameters))->assertOk()->assertJsonPath('features.'.Plugin::FEATURE.'.actions.open.active', true);
+    $this->getJson(route('api.projects.servers.sites.show', [...$parameters, 'site' => $this->site->id]))->assertOk();
+});
+
+test('no address of the plugin is resolved by route name', function (): void {
+    // Vito caches routes in production. Routes added by a plugin cannot be found by name there, and a failing
+    // lookup inside an action form breaks every page that lists servers.
+    $files = collect(File::allFiles(dirname(__DIR__, 2)))
+        ->reject(fn ($file): bool => str_contains($file->getPathname(), '/tests/') || str_contains($file->getPathname(), '/vendor/'))
+        ->filter(fn ($file): bool => in_array($file->getExtension(), ['php'], true));
+
+    foreach ($files as $file) {
+        expect($file->getContents())->not->toContain("route('wordpress-overview")->not->toContain('->route(');
+    }
 });

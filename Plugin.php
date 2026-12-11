@@ -65,7 +65,7 @@ class Plugin extends AbstractPlugin
     private function registerRoutes(): void
     {
         Route::middleware(['web', 'auth', 'has-project'])
-            ->prefix('wordpress-overview')
+            ->prefix(Urls::PREFIX)
             ->name('wordpress-overview.')
             ->group(function (): void {
                 Route::get('/', [OverviewController::class, 'index'])->name('index');

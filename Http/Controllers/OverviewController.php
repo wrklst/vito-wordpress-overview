@@ -8,6 +8,7 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -59,7 +60,7 @@ class OverviewController extends Controller
         $sites = $this->accessibleSites($request)->get();
         $sites->each(fn (Site $site) => InspectSiteJob::start($site));
 
-        return redirect()->route('wordpress-overview.index')->with('wordpress-overview.status', "Checking {$sites->count()} sites. This page refreshes until they are done.");
+        return redirect()->to(Urls::index())->with('wordpress-overview.status', "Checking {$sites->count()} sites. This page refreshes until they are done.");
     }
 
     public function check(Request $request, int $site): RedirectResponse
@@ -68,7 +69,7 @@ class OverviewController extends Controller
 
         InspectSiteJob::start($this->accessibleSites($request)->findOrFail($site));
 
-        return redirect()->route('wordpress-overview.index', $request->only('show'));
+        return redirect()->to(Urls::index($request->only('show')));
     }
 
     /**

@@ -74,3 +74,10 @@ jobs:
       - name: Run tests
         working-directory: vito
         run: php artisan test "${PLUGIN_PATH}/tests"
+
+      # Vito caches its routes in production; the plugin has to work with that.
+      - name: Action forms resolve with cached routes
+        working-directory: vito
+        run: |
+          php artisan route:cache
+          php artisan tinker --execute '(new App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin)->boot(); $server = new App\Models\Server; foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"]($server))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok

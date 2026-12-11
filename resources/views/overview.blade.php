@@ -1,5 +1,6 @@
 @php
     use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
+    use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') === 'dark'])>
@@ -85,8 +86,8 @@
             </p>
         </div>
         <div class="actions">
-            <a class="btn" href="{{ route('servers') }}">Back to servers</a>
-            <form method="POST" action="{{ route('wordpress-overview.check-all') }}">
+            <a class="btn" href="{{ Urls::servers() }}">Back to servers</a>
+            <form method="POST" action="{{ Urls::checkAll() }}">
                 @csrf
                 <button class="btn btn-primary" type="submit">Check all now</button>
             </form>
@@ -107,7 +108,7 @@
 
     <nav class="tabs" aria-label="Filter sites">
         @foreach (['all' => 'All', 'outdated' => "Updates waiting ({$counts['outdated']})", 'current' => 'Up to date', 'problems' => "Could not be checked ({$counts['problems']})"] as $key => $label)
-            <a href="{{ route('wordpress-overview.index', $key === 'all' ? [] : ['show' => $key]) }}" @if ($filter === $key) aria-current="page" @endif>{{ $label }}</a>
+            <a href="{{ Urls::index($key === 'all' ? [] : ['show' => $key]) }}" @if ($filter === $key) aria-current="page" @endif>{{ $label }}</a>
         @endforeach
     </nav>
 
@@ -172,7 +173,7 @@
                             @else – @endif
                         </span>
                         <span>
-                            <form method="POST" action="{{ route('wordpress-overview.check', ['site' => $site->id] + ($filter === 'all' ? [] : ['show' => $filter])) }}">
+                            <form method="POST" action="{{ Urls::check($site->id, $filter === 'all' ? [] : ['show' => $filter]) }}">
                                 @csrf
                                 <button class="btn btn-small" type="submit" aria-label="Check {{ $site->domain }} now">Check</button>
                             </form>

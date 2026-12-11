@@ -5,6 +5,7 @@ namespace App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures;
 use App\DTOs\DynamicField;
 use App\DTOs\DynamicForm;
 use App\ServerFeatures\Action;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -28,12 +29,12 @@ class OpenOverview extends Action
                 ->alert()
                 ->label('WordPress Overview')
                 ->description('Lists the WordPress sites of all your servers with their core, plugin and theme versions.')
-                ->link('Open overview', route('wordpress-overview.index')),
+                ->link('Open overview', Urls::index()),
         ]);
     }
 
     public function handle(Request $request): void
     {
-        throw new HttpResponseException(Inertia::location(route('wordpress-overview.index')));
+        throw new HttpResponseException(Inertia::location(Urls::index()));
     }
 }
