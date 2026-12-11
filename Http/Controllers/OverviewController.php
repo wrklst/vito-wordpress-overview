@@ -11,8 +11,10 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class OverviewController extends Controller
 {
@@ -50,6 +52,7 @@ class OverviewController extends Controller
                 'unchecked' => $rows->filter(fn (array $row): bool => $row['record'] === null)->count(),
                 'other' => $rows->filter(fn (array $row): bool => $row['record']?->status === WordpressSite::NOT_WORDPRESS)->count(),
             ],
+            'embed' => $request->boolean('embed'),
             'checking' => $rows->contains(fn (array $row): bool => $row['record']?->status === WordpressSite::CHECKING),
             'lastCheck' => $records->max('checked_at'),
         ]);
@@ -62,7 +65,7 @@ class OverviewController extends Controller
         $sites = $this->accessibleSites($request)->get();
         $sites->each(fn (Site $site) => InspectSiteJob::start($site));
 
-        return redirect()->to(Urls::index())->with('wordpress-overview.status', "Checking {$sites->count()} sites. This page refreshes until they are done.");
+        return redirect()->to(Urls::index($request->only('embed')))->with('wordpress-overview.status', "Checking {$sites->count()} sites. This page refreshes until they are done.");
     }
 
     public function check(Request $request, int $site): RedirectResponse
@@ -71,7 +74,32 @@ class OverviewController extends Controller
 
         InspectSiteJob::start($this->accessibleSites($request)->findOrFail($site));
 
-        return redirect()->to(Urls::index($request->only('show')));
+        return redirect()->to(Urls::index($request->only('show', 'embed')));
+    }
+
+    /**
+     * The numbers for the entry in Vito's navigation.
+     */
+    public function summary(Request $request): JsonResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $records = WordpressSite::query()->whereIn('site_id', $this->accessibleSites($request)->select('sites.id'))->get()
+            ->filter(fn (WordpressSite $record): bool => $record->isWordpress());
+
+        return response()->json([
+            'wordpress' => $records->count(),
+            'outdated' => $records->filter(fn (WordpressSite $record): bool => $record->isOutdated())->count(),
+        ]);
+    }
+
+    public function asset(string $stamp, string $file): BinaryFileResponse
+    {
+        $path = dirname(__DIR__, 2).'/resources/assets/'.basename($file);
+
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, ['Content-Type' => 'text/javascript; charset=UTF-8', 'Cache-Control' => 'public, max-age=31536000, immutable']);
     }
 
     /**

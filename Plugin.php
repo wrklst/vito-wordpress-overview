@@ -12,6 +12,7 @@ use App\Plugins\RegisterViews;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Controllers\OverviewController;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Middleware\InjectNavigation;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures\OpenOverview as OpenOverviewForServer;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\SiteFeatures\CheckNow;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\SiteFeatures\OpenOverview as OpenOverviewForSite;
@@ -75,27 +76,48 @@ class Plugin extends AbstractPlugin
             ->name('wordpress-overview.')
             ->group(function (): void {
                 Route::get('/', [OverviewController::class, 'index'])->name('index');
+                Route::get('/summary', [OverviewController::class, 'summary'])->name('summary');
                 Route::post('/check', [OverviewController::class, 'checkAll'])->name('check-all');
                 Route::post('/sites/{site}/check', [OverviewController::class, 'check'])->name('check');
             });
+
+        // The navigation script is also loaded on the sign-in page (see InjectNavigation), so it is served without
+        // a session. It is the same file as in the public repository.
+        Route::middleware(['web'])
+            ->get(Urls::PREFIX.'/assets/{stamp}/{file}', [OverviewController::class, 'asset'])
+            ->where(['stamp' => '[a-f0-9]{10}', 'file' => '[a-z-]+\.js'])
+            ->name('wordpress-overview.asset');
+
+        app('router')->pushMiddlewareToGroup('web', InjectNavigation::class);
 
         Route::getRoutes()->refreshNameLookups();
         Route::getRoutes()->refreshActionLookups();
     }
 
+    /**
+     * Vito refuses a feature that is registered twice, and it switches a plugin off whose start fails. The features
+     * are already there when the configuration was cached while the plugin was running, so each is added only
+     * where it is missing.
+     */
     private function registerFeatures(): void
     {
-        RegisterServerFeature::make(self::FEATURE)
-            ->label('WordPress Overview')
-            ->description('See which WordPress sites have outdated core, plugins or themes')
-            ->register();
+        if (config('server.features.'.self::FEATURE) === null) {
+            RegisterServerFeature::make(self::FEATURE)
+                ->label('WordPress Overview')
+                ->description('See which WordPress sites have outdated core, plugins or themes')
+                ->register();
 
-        RegisterServerFeatureAction::make(self::FEATURE, 'open')
-            ->label('Status')
-            ->handler(OpenOverviewForServer::class)
-            ->register();
+            RegisterServerFeatureAction::make(self::FEATURE, 'open')
+                ->label('Status')
+                ->handler(OpenOverviewForServer::class)
+                ->register();
+        }
 
         foreach (self::SITE_TYPES as $type) {
+            if (config('site.types.'.$type.'.features.'.self::FEATURE) !== null) {
+                continue;
+            }
+
             RegisterSiteFeature::make($type, self::FEATURE)
                 ->label('WordPress Overview')
                 ->description('Core, plugin and theme versions of this site, if it runs WordPress')

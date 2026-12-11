@@ -2,12 +2,14 @@
 
 use App\Facades\Notifier;
 use App\Facades\SSH;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\ServerLog;
 use App\Models\Site;
 use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Middleware\InjectNavigation;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector\SiteInspector;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
@@ -17,6 +19,8 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -156,7 +160,9 @@ test('the server feature opens the overview', function (): void {
     $this->withHeader('X-Inertia', 'true')
         ->post(route('server-features.action', ['server' => $this->server, 'feature' => Plugin::FEATURE, 'action' => 'open']))
         ->assertStatus(409)
-        ->assertHeader('X-Inertia-Location', Urls::index());
+        ->assertHeader('X-Inertia-Location', Urls::inVito());
+
+    expect(Urls::inVito())->toEndWith('/servers?wordpress-overview=1');
 });
 
 test('a site can be checked from its features', function (): void {
@@ -199,7 +205,7 @@ test('the status of a site is shown in its features inside vito', function (): v
     expect($form[0]['label'])->toBe('WordPress 6.8.1 on PHP 8.4.1: core 6.9, 1 plugin waiting')
         ->and($form[0]['description'])->toContain('WooCommerce 9.0.0 → 9.1.2')
         ->and($form[0]['options'])->toBe(['type' => 'warning'])
-        ->and($form[1]['link']['url'])->toBe(Urls::index());
+        ->and($form[1]['link']['url'])->toBe(Urls::inVito());
 });
 
 test('the features of a server summarise its wordpress sites', function (): void {
@@ -272,4 +278,88 @@ test('the overview is one list across servers that names the server of every sit
         ->assertSee($this->server->name)
         ->assertSee('on 2 servers')
         ->assertSeeInOrder(['zebra.example', 'shop.example']);
+});
+
+test('vito pages load the navigation script, also the sign-in page', function (): void {
+    $this->get('/servers')->assertOk()
+        ->assertSee(InjectNavigation::MARKER, false)
+        ->assertSee(Urls::asset('navigation.js'), false)
+        ->assertInertia(fn ($page) => $page->component('servers/index'));
+
+    auth()->logout();
+
+    $this->get('/login')->assertOk()->assertSee(InjectNavigation::MARKER, false);
+});
+
+test('the navigation script is served and is the file of the plugin', function (): void {
+    auth()->logout();
+
+    $response = $this->get(Urls::asset('navigation.js'))->assertOk();
+
+    expect($response->headers->get('Content-Type'))->toStartWith('text/javascript')
+        ->and($response->baseResponse->getFile()->getPathname())->toBe(dirname(__DIR__, 2).'/resources/assets/navigation.js');
+
+    $this->get('/'.Urls::PREFIX.'/assets/0123456789/..%2Fconfig.php')->assertNotFound();
+    $this->get('/'.Urls::PREFIX.'/assets/0123456789/missing.js')->assertNotFound();
+});
+
+test('in-app navigations, api answers and the overview itself are left untouched', function (): void {
+    $this->get(Urls::index())->assertOk()->assertDontSee(InjectNavigation::MARKER, false);
+    $this->getJson(Urls::summary())->assertOk()->assertDontSee(InjectNavigation::MARKER, false);
+
+    $inertia = $this->withHeaders(['X-Inertia' => 'true', 'X-Inertia-Version' => app(HandleInertiaRequests::class)->version(request())])->get('/servers');
+
+    expect($inertia->getContent())->not->toContain(InjectNavigation::MARKER);
+});
+
+test('the navigation script can be switched off', function (): void {
+    config(['wordpress-overview.vito_navigation' => false]);
+
+    $this->get('/servers')->assertOk()->assertDontSee(InjectNavigation::MARKER, false);
+
+    expect(Urls::inVito())->toBe(Urls::index());
+});
+
+test('a failure while adding the navigation script never costs vito its page', function (): void {
+    // An address that cannot be built is the kind of failure that took an instance down with version 0.1.0.
+    $middleware = new InjectNavigation;
+    $page = new Response('<html><head></head><body>Vito</body></html>', 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+
+    app()->bind('url', fn () => throw new RuntimeException('no addresses today'));
+
+    $response = $middleware->handle(Request::create('/servers'), fn () => $page);
+
+    expect($response->getContent())->toBe('<html><head></head><body>Vito</body></html>');
+});
+
+test('the summary counts the wordpress sites of the user and those with updates waiting', function (): void {
+    wordpressRecord($this->site);
+
+    $this->getJson(Urls::summary())->assertOk()->assertExactJson(['wordpress' => 1, 'outdated' => 1]);
+
+    auth()->logout();
+
+    $this->getJson(Urls::summary())->assertUnauthorized();
+});
+
+test('inside vito the overview keeps every address in the embedded mode', function (): void {
+    wordpressRecord($this->site);
+
+    $this->get(Urls::index(['embed' => 1]))->assertOk()
+        ->assertDontSee('Back to servers')
+        ->assertSee(e(Urls::check($this->site->id, ['embed' => 1])), false)
+        ->assertSee(e(Urls::index(['show' => 'outdated', 'embed' => 1])), false);
+
+    Queue::fake();
+
+    $this->post(Urls::checkAll().'?embed=1')->assertRedirect(Urls::index(['embed' => 1]));
+});
+
+test('starting again with the features already in the configuration does not fail', function (): void {
+    // Vito switches a plugin off when its start throws. The features are already in the configuration when it was
+    // cached while the plugin was running.
+    (new Plugin)->boot();
+
+    expect(config('server.features.'.Plugin::FEATURE.'.actions'))->toHaveKey('open')
+        ->and(config('site.types.php-blank.features.'.Plugin::FEATURE.'.actions'))->toHaveKeys(['check', 'open']);
 });

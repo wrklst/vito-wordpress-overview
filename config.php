@@ -11,6 +11,11 @@ return [
     // not waiting before. The first check of a site never notifies.
     'notify_on_new_updates' => true,
 
+    // Whether the overview gets an entry in Vito's main navigation and opens inside Vito's layout. Vito has no
+    // hook for this, so a small script is added to its pages. Set to false to keep Vito's pages untouched; the
+    // overview stays reachable at /wordpress-overview and from the Features of servers and sites.
+    'vito_navigation' => true,
+
     // Where WP-CLI is downloaded from when a server does not have it. It is stored in the home directory
     // of the site user and never installed system-wide.
     'wp_cli_url' => 'https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar',

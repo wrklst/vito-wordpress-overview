@@ -120,6 +120,6 @@ class StatusForm
             ->alert()
             ->label('All WordPress sites')
             ->description('Versions and waiting updates of the WordPress sites on all your servers. ')
-            ->link('Open overview', Urls::index());
+            ->link('Open overview', Urls::inVito());
     }
 }

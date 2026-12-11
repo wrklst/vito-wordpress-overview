@@ -38,6 +38,30 @@ class Urls
         return url('/'.self::PREFIX."/sites/{$siteId}/check").($query === [] ? '' : '?'.http_build_query($query));
     }
 
+    /**
+     * The overview inside Vito's layout, where the navigation script is switched on; its own page otherwise.
+     */
+    public static function inVito(): string
+    {
+        return config('wordpress-overview.vito_navigation', true) ? url('/servers?wordpress-overview=1') : self::index();
+    }
+
+    public static function summary(): string
+    {
+        return url('/'.self::PREFIX.'/summary');
+    }
+
+    /**
+     * The address of a static file of the plugin. It carries a stamp of the file, so browsers fetch a new version
+     * after an update and keep the current one otherwise.
+     */
+    public static function asset(string $file): string
+    {
+        $path = __DIR__.'/resources/assets/'.$file;
+
+        return url('/'.self::PREFIX.'/assets/'.substr(md5((string) @filemtime($path).$file), 0, 10).'/'.$file);
+    }
+
     public static function servers(): string
     {
         return url('/servers');

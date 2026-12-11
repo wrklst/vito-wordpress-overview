@@ -12,6 +12,8 @@ without logging in to every site.
   sites with updates waiting come first.
 - Shows for each site the WordPress version and a waiting core update, the PHP version, and how many plugins and
   themes have updates. Open a site to see which plugins and themes, with the installed and the new version.
+- Adds an entry **WordPress** to Vito's main navigation, with the number of sites that have updates waiting, and
+  opens the overview inside Vito's layout.
 - Filters: all sites, sites with updates waiting, sites that are up to date, sites that could not be checked.
 - Checks all sites every hour, and on demand with "Check all now" or per site.
 - Shows the status inside Vito: the **Features** page of a site shows its WordPress version and waiting updates, the
@@ -65,10 +67,21 @@ Defaults live in [`config.php`](config.php). Override them in Vito's configurati
 | `check_interval_minutes` | `60` | How often all sites are checked |
 | `stale_after_hours` | `6` | Checks older than this are marked as old |
 | `notify_on_new_updates` | `true` | Whether new waiting updates are sent to the notification channels |
+| `vito_navigation` | `true` | Whether Vito's main navigation gets the entry "WordPress" (see below) |
 | `wp_cli_url` | official `wp-cli.phar` | Where WP-CLI is downloaded from when a server has none |
 | `drop_tables_on_uninstall` | `false` | Whether uninstalling also drops the table |
 
 The hourly check is the command `php artisan wordpress-overview:check`; `--site=ID` checks a single site.
+
+## The entry in Vito's navigation
+
+Vito's interface is a compiled application and offers plugins no place in its navigation. The plugin therefore adds
+a small script ([`resources/assets/navigation.js`](resources/assets/navigation.js)) to the pages Vito sends. The
+script puts the entry after "Sites" and shows the overview in a frame in place of the page's content.
+
+This depends on Vito's markup, which is not a public interface. If a Vito update changes it, the entry is missing
+until the plugin follows; Vito itself is not affected, and the overview stays reachable at `/wordpress-overview` and
+from the Features of every server and site. Set `vito_navigation` to `false` to leave Vito's pages untouched.
 
 ## Who can see what
 

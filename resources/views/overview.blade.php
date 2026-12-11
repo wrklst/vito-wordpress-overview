@@ -1,6 +1,9 @@
 @php
     use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
     use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
+
+    // Inside Vito's layout the page runs in a frame; every address it leads to has to stay in that mode.
+    $mode = $embed ? ['embed' => 1] : [];
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') === 'dark'])>
@@ -10,6 +13,13 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @if ($checking)
         <meta http-equiv="refresh" content="6">
+    @endif
+    @if ($embed)
+        <script>
+            // Tell Vito's page around this frame that the numbers may have changed.
+            window.parent !== window && window.parent.postMessage('wordpress-overview:changed', location.origin);
+        </script>
+        <style>body { background: transparent !important; } main { padding-top: 20px !important; max-width: 64rem !important; }</style>
     @endif
     <title>WordPress Overview · {{ config('app.name', 'VitoDeploy') }}</title>
     <script>
@@ -88,8 +98,10 @@
             </p>
         </div>
         <div class="actions">
-            <a class="btn" href="{{ Urls::servers() }}">Back to servers</a>
-            <form method="POST" action="{{ Urls::checkAll() }}">
+            @unless ($embed)
+                <a class="btn" href="{{ Urls::servers() }}">Back to servers</a>
+            @endunless
+            <form method="POST" action="{{ Urls::checkAll().($embed ? '?embed=1' : '') }}">
                 @csrf
                 <button class="btn btn-primary" type="submit">Check all now</button>
             </form>
@@ -110,7 +122,7 @@
 
     <nav class="tabs" aria-label="Filter sites">
         @foreach (['all' => 'All', 'outdated' => "Updates waiting ({$counts['outdated']})", 'current' => 'Up to date', 'problems' => "Could not be checked ({$counts['problems']})"] as $key => $label)
-            <a href="{{ Urls::index($key === 'all' ? [] : ['show' => $key]) }}" @if ($filter === $key) aria-current="page" @endif>{{ $label }}</a>
+            <a href="{{ Urls::index(($key === 'all' ? [] : ['show' => $key]) + $mode) }}" @if ($filter === $key) aria-current="page" @endif>{{ $label }}</a>
         @endforeach
     </nav>
 
@@ -179,7 +191,7 @@
                             @else – @endif
                         </span>
                         <span>
-                            <form method="POST" action="{{ Urls::check($site->id, $filter === 'all' ? [] : ['show' => $filter]) }}">
+                            <form method="POST" action="{{ Urls::check($site->id, ($filter === 'all' ? [] : ['show' => $filter]) + $mode) }}">
                                 @csrf
                                 <button class="btn btn-small" type="submit" aria-label="Check {{ $site->domain }} now">Check</button>
                             </form>

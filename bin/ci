@@ -14,7 +14,7 @@ if [ ! -d "$VITO/vendor" ]; then
     echo "==> Setting up VitoDeploy $REF in $VITO (first run only)"
     mkdir -p "$(dirname "$VITO")"
     [ -d "$VITO/.git" ] || git clone --quiet --depth 1 --branch "$REF" https://github.com/vitodeploy/vito.git "$VITO"
-    (cd "$VITO" && composer install --prefer-dist --no-progress --no-interaction --quiet && touch .env && php artisan key:generate --quiet && touch storage/database-test.sqlite)
+    (cd "$VITO" && composer install --prefer-dist --no-progress --no-interaction --quiet && touch storage/database-test.sqlite)
 fi
 
 echo "==> Installing the plugin into VitoDeploy $REF"
@@ -22,7 +22,12 @@ mkdir -p "$VITO/$PLUGIN_PATH"
 rsync -a --delete --exclude .git --exclude .vito --exclude vendor "$ROOT/" "$VITO/$PLUGIN_PATH/"
 cd "$VITO"
 composer dump-autoload --no-interaction --quiet
+# key:generate only fills in a line that is already there
+grep -q '^APP_KEY=base64' .env 2>/dev/null || { echo 'APP_KEY=' >> .env; php artisan key:generate --force --quiet; }
 php artisan config:clear --quiet && php artisan route:clear --quiet
+
+echo "==> Navigation script"
+node --check "$PLUGIN_PATH/resources/assets/navigation.js"
 
 echo "==> Code style"
 ./vendor/bin/pint "$PLUGIN_PATH" --config "$PLUGIN_PATH/pint.json" --test
@@ -33,10 +38,10 @@ echo "==> Static analysis"
 echo "==> Tests"
 php artisan test "$PLUGIN_PATH/tests"
 
-echo "==> Action forms with cached routes and configuration, as in production"
+echo "==> Action forms, sign-in page and navigation script with cached routes and configuration, as in production"
 trap 'php artisan route:clear --quiet; php artisan config:clear --quiet' EXIT
-php artisan config:cache --quiet
+CACHE_DRIVER=array SESSION_DRIVER=array DB_CONNECTION=sqlite DB_DATABASE=database-test.sqlite php artisan config:cache --quiet
 php artisan route:cache --quiet
-php artisan tinker --execute '(new App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin)->boot(); foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\Models\Server))->form()?->toArray(); } foreach (config("site.types.php-blank.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\Models\Site))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok
+php artisan tinker --execute "require '$PLUGIN_PATH/bin/production-check.php';" | grep -q production-ok
 
 echo "==> All checks passed"

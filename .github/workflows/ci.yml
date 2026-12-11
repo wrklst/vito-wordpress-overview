@@ -62,9 +62,12 @@ jobs:
       - name: Prepare the application
         working-directory: vito
         run: |
-          touch .env
-          php artisan key:generate
+          echo 'APP_KEY=' > .env # key:generate only fills in a line that is already there
+          php artisan key:generate --force
           touch storage/database-test.sqlite
+
+      - name: Navigation script parses
+        run: node --check "plugin/resources/assets/navigation.js"
 
       - name: Code style (Pint)
         working-directory: vito
@@ -79,9 +82,14 @@ jobs:
         run: php artisan test "${PLUGIN_PATH}/tests"
 
       # Vito caches its routes and configuration in production; the plugin has to work with that.
-      - name: Action forms resolve with cached routes and configuration
+      - name: Action forms, sign-in page and navigation script with cached routes and configuration
         working-directory: vito
+        env:
+          CACHE_DRIVER: array
+          SESSION_DRIVER: array
+          DB_CONNECTION: sqlite
+          DB_DATABASE: database-test.sqlite
         run: |
           php artisan config:cache
           php artisan route:cache
-          php artisan tinker --execute '(new App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin)->boot(); foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\Models\Server))->form()?->toArray(); } foreach (config("site.types.php-blank.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\Models\Site))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok
+          php artisan tinker --execute "require '${PLUGIN_PATH}/bin/production-check.php';" | tee /dev/stderr | grep -q production-ok

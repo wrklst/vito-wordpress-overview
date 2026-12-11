@@ -29,6 +29,6 @@ class OpenOverview extends Action
 
     public function handle(Request $request): void
     {
-        throw new HttpResponseException(Inertia::location(Urls::index()));
+        throw new HttpResponseException(Inertia::location(Urls::inVito()));
     }
 }

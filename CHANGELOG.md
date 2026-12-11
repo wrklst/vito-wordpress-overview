@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- The overview has an entry **WordPress** in Vito's main navigation, with the number of sites that have updates
+  waiting, and opens inside Vito's layout. "Open overview" and the Status action lead there as well.
+- Vito has no hook for navigation entries, so a small script is added to its pages. `vito_navigation` set to `false`
+  switches that off. If a later Vito version changes its markup, the entry is missing and nothing else is affected;
+  the overview stays at `/wordpress-overview`.
+- Starting the plugin no longer fails when its features are already part of a cached configuration. Vito switches a
+  plugin off when its start fails.
+- The checks before a release now also request the sign-in page and the script with cached routes and configuration.
+
 ## 0.2.2
 
 - The overview is one list of all WordPress installations with the server and project of each, sites with updates
