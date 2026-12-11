@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\UserRole;
 use App\Facades\Notifier;
 use App\Facades\SSH;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -9,12 +10,15 @@ use App\Models\ServerLog;
 use App\Models\Site;
 use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Middleware\InjectNavigation;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector\SiteInspector;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\UpdateSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures\OpenOverview;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Updater\SiteUpdater;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Console\Kernel;
@@ -30,6 +34,7 @@ use Tests\TestCase;
 uses(TestCase::class, RefreshDatabase::class);
 
 beforeEach(function (): void {
+    SchemaManager::forget();
     $this->actingAs($this->user);
     $plugin = new Plugin;
     $plugin->install();
@@ -367,4 +372,167 @@ test('starting again with the features already in the configuration does not fai
 test('inside vito the overview takes its appearance from the page around it', function (): void {
     $this->get(Urls::index(['embed' => 1]))->assertOk()->assertSee('window.parent.document.documentElement', false);
     $this->get(Urls::index())->assertOk()->assertDontSee('window.parent.document.documentElement', false)->assertSee("localStorage.getItem('appearance')", false);
+});
+
+function outdatedRecord(Site $site, array $attributes = []): WordpressSite
+{
+    return wordpressRecord($site, array_merge([
+        'core_update_version' => '6.9',
+        'core_update_type' => 'minor',
+        'themes' => [['name' => 'twentytwentyfive', 'title' => 'Twenty Twenty-Five', 'version' => '1.2', 'update' => 'available', 'update_version' => '1.3']],
+        'theme_updates' => 1,
+    ], $attributes));
+}
+
+test('a single plugin update is queued and the site is shown as being updated', function (): void {
+    Queue::fake();
+    outdatedRecord($this->site);
+
+    $this->post(Urls::update($this->site->id), ['what' => 'plugin', 'name' => 'woocommerce'])->assertRedirect(Urls::index());
+
+    Queue::assertPushed(UpdateSiteJob::class, fn (UpdateSiteJob $job): bool => $job->siteId === $this->site->id
+        && $job->plan === ['core' => false, 'plugins' => ['woocommerce'], 'themes' => []]);
+
+    expect(WordpressSite::query()->first()->isUpdating())->toBeTrue();
+
+    $this->get(Urls::index())->assertOk()->assertSee('Updating…')->assertSee('http-equiv="refresh"', false);
+
+    // A second start while it runs is refused.
+    $this->post(Urls::update($this->site->id), ['what' => 'all']);
+    Queue::assertPushed(UpdateSiteJob::class, 1);
+});
+
+test('only what the last check found waiting is ever passed on', function (): void {
+    Queue::fake();
+    outdatedRecord($this->site);
+
+    $this->post(Urls::update($this->site->id), ['what' => 'plugin', 'name' => 'akismet; rm -rf /'])->assertRedirect();
+    $this->post(Urls::update($this->site->id), ['what' => 'plugin', 'name' => 'not-installed'])->assertRedirect();
+    $this->post(Urls::update($this->site->id), ['what' => 'everything'])->assertStatus(422);
+
+    Queue::assertNothingPushed();
+
+    $this->post(Urls::update($this->site->id), ['what' => 'all']);
+
+    Queue::assertPushed(UpdateSiteJob::class, fn (UpdateSiteJob $job): bool => $job->plan === ['core' => true, 'plugins' => ['woocommerce'], 'themes' => ['twentytwentyfive']]);
+});
+
+test('updating takes write access to the project, reading does not', function (): void {
+    Queue::fake();
+    outdatedRecord($this->site);
+
+    $member = User::factory()->create();
+    $this->server->project->users()->create(['user_id' => $member->id, 'role' => UserRole::USER]);
+    $member->update(['current_project_id' => $this->server->project_id]);
+    $this->actingAs($member);
+
+    $this->get(Urls::index())->assertOk()->assertSee('shop.example')->assertDontSee('Update everything')->assertDontSee('Update all sites');
+    $this->post(Urls::update($this->site->id), ['what' => 'all'])->assertForbidden();
+    $this->post(Urls::bulk($this->site->id), ['exclude' => 1])->assertForbidden();
+    $this->post(Urls::updateAll())->assertRedirect();
+
+    Queue::assertNothingPushed();
+    expect(WordpressSite::query()->first()->bulk_excluded)->toBeFalse();
+});
+
+test('update all sites updates every outdated site except those left out of it', function (): void {
+    Queue::fake();
+    outdatedRecord($this->site);
+
+    $manual = Site::factory()->create(['server_id' => $this->server->id, 'type' => 'php-blank', 'domain' => 'manual.example']);
+    outdatedRecord($manual);
+    $current = Site::factory()->create(['server_id' => $this->server->id, 'type' => 'php-blank', 'domain' => 'current.example']);
+    wordpressRecord($current, ['plugins' => [], 'plugin_updates' => 0]);
+
+    $this->post(Urls::bulk($manual->id), ['exclude' => 1])->assertRedirect(Urls::index());
+
+    $this->get(Urls::index())->assertOk()->assertSee('Update all sites (1)')->assertSee('>manual<', false)->assertSee('Include in "Update all sites"');
+
+    $this->post(Urls::updateAll())->assertRedirect(Urls::index());
+
+    Queue::assertPushed(UpdateSiteJob::class, 1);
+    Queue::assertPushed(UpdateSiteJob::class, fn (UpdateSiteJob $job): bool => $job->siteId === $this->site->id && $job->plan['core'] === true);
+
+    // Left out of the bulk update, the site can still be updated on its own, and be put back.
+    $this->post(Urls::update($manual->id), ['what' => 'all']);
+    Queue::assertPushed(UpdateSiteJob::class, 2);
+
+    $this->post(Urls::bulk($manual->id), ['exclude' => 0]);
+    expect(WordpressSite::query()->where('site_id', $manual->id)->first()->bulk_excluded)->toBeFalse();
+});
+
+test('an update saves the database first, installs what was planned and reads the site again', function (): void {
+    outdatedRecord($this->site);
+
+    $ssh = SSH::fake("###wpo:backup\n/home/vito/.vito-wordpress-overview/backups/shop.example-20261211-190000.sql.gz\n###wpo:step:plugins\nSuccess: Updated 1 of 1 plugins.\n###wpo:step:core\nSuccess: WordPress updated successfully.\n\n###wpo:http:200:200\n###wpo:end\n");
+
+    $plan = ['core' => true, 'plugins' => ['woocommerce'], 'themes' => []];
+    (new UpdateSiteJob($this->site->id, $plan))->handle(app(SiteUpdater::class));
+
+    $ssh->assertExecutedContains("plugin update 'woocommerce'");
+    $ssh->assertExecutedContains('core update-db');
+    $ssh->assertExecutedContains('db export');
+
+    $record = WordpressSite::query()->first();
+
+    expect($record->update_status)->toBe(WordpressSite::UPDATE_DONE)
+        ->and($record->update_log)->toContain('Database saved on the server before the update:')->toContain('Updated 1 of 1 plugins')->toContain('The site answers with status 200.')
+        ->and($record->isUpdating())->toBeFalse()
+        ->and($record->checked_at->diffInSeconds(now()))->toBeLessThan(5);
+
+    $script = app(SiteUpdater::class)->script($this->site, $plan);
+    $file = tempnam(sys_get_temp_dir(), 'wpo');
+    file_put_contents($file, $script);
+    exec('bash -n '.escapeshellarg($file).' 2>&1', $lines, $status);
+    unlink($file);
+
+    expect($status)->toBe(0, implode("\n", $lines))->and($script)->not->toContain('theme update');
+});
+
+test('a site that stops answering after an update is reported as failed and the project is notified', function (): void {
+    outdatedRecord($this->site);
+    Notifier::shouldReceive('send')->once();
+    SSH::fake("###wpo:backup\n/home/vito/b.sql.gz\n###wpo:step:plugins\nSuccess: Updated 1 of 1 plugins.\n###wpo:http:200:500\n###wpo:end\n");
+
+    app(SiteUpdater::class)->update($this->site, ['core' => false, 'plugins' => ['woocommerce'], 'themes' => []]);
+
+    $record = WordpressSite::query()->first();
+
+    expect($record->update_status)->toBe(WordpressSite::UPDATE_FAILED)->and($record->update_log)->toContain('with status 200 before the update and with 500 after it');
+
+    $this->get(Urls::index())->assertOk()->assertSee('Update failed')->assertSee('Last update failed');
+});
+
+test('nothing is updated when the database could not be saved, a failed step or a cut-off run count as failed', function (): void {
+    $updater = app(SiteUpdater::class);
+
+    expect($updater->parse("###wpo:backup\nThe database could not be saved, so nothing was updated.\n###wpo:failed\n###wpo:end\n"))->toMatchArray([0 => false])
+        ->and($updater->parse("###wpo:step:plugins\nError: No plugins updated.\n###wpo:step-failed:plugins\n###wpo:http:200:200\n###wpo:failed\n###wpo:end\n")[0])->toBeFalse()
+        ->and($updater->parse("###wpo:step:plugins\nSuccess")[0])->toBeFalse()
+        ->and($updater->parse("###wpo:not_wordpress\n"))->toBe([false, 'The site does not run WordPress.'])
+        ->and($updater->parse("###wpo:step:themes\nSuccess: Updated 1 of 1 themes.###wpo:http:301:200\n###wpo:end\n")[0])->toBeTrue()
+        // A site that did not answer before is not blamed on the update.
+        ->and($updater->parse("###wpo:step:themes\nSuccess\n###wpo:http:000:000\n###wpo:end\n")[0])->toBeTrue();
+});
+
+test('an update that got lost does not lock the site for good', function (): void {
+    Queue::fake();
+    outdatedRecord($this->site, ['update_status' => WordpressSite::UPDATING, 'update_started_at' => now()->subMinutes(30)]);
+
+    $this->post(Urls::update($this->site->id), ['what' => 'core']);
+
+    Queue::assertPushed(UpdateSiteJob::class, 1);
+
+    (new UpdateSiteJob($this->site->id, ['core' => true, 'plugins' => [], 'themes' => []]))->failed();
+
+    expect(WordpressSite::query()->first()->update_status)->toBe(WordpressSite::UPDATE_FAILED);
+});
+
+test('a table of an earlier version gets the columns for updates', function (): void {
+    Schema::table(SchemaManager::TABLE, fn ($table) => $table->dropColumn(['update_status', 'update_log', 'update_started_at', 'update_finished_at', 'bulk_excluded']));
+    SchemaManager::forget();
+
+    $this->get(Urls::index())->assertOk();
+
+    expect(Schema::hasColumns(SchemaManager::TABLE, ['update_status', 'bulk_excluded']))->toBeTrue();
 });

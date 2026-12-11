@@ -16,6 +16,13 @@ return [
     // overview stays reachable at /wordpress-overview and from the Features of servers and sites.
     'vito_navigation' => true,
 
+    // Whether the database of a site is saved on its server before updates are installed. The files are in
+    // ~/.vito-wordpress-overview/backups of the site user. Without a backup that worked, nothing is updated.
+    'backup_before_update' => true,
+
+    // How many of these backups are kept per site.
+    'backups_to_keep' => 3,
+
     // Where WP-CLI is downloaded from when a server does not have it. It is stored in the home directory
     // of the site user and never installed system-wide.
     'wp_cli_url' => 'https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar',

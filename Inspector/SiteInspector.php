@@ -12,7 +12,7 @@ use Throwable;
 /**
  * Asks a site on its server whether it runs WordPress and which versions of core, plugins and themes it has.
  *
- * It only reads. WP-CLI runs as the user of the site with plugins and themes not loaded, so a broken plugin
+ * It only reads; updates are installed by SiteUpdater. WP-CLI runs as the user of the site with plugins and themes not loaded, so a broken plugin
  * cannot break the check and no code of the site runs with more rights than the site itself has.
  */
 class SiteInspector
@@ -53,6 +53,28 @@ class SiteInspector
      */
     public function script(Site $site): string
     {
+        $marker = self::MARKER;
+
+        return <<<BASH
+        {$this->locateWpCli($site)}
+        wpo() { "\$PHP_BIN" "\$WP" --skip-plugins --skip-themes --no-color "\$@" 2>/dev/null; }
+
+        echo "{$marker}core_version"; wpo core version
+        echo "{$marker}core_updates"; wpo core check-update --format=json
+        echo "{$marker}plugins"; wpo plugin list --fields=name,title,status,version,update,update_version,auto_update --format=json
+        echo "{$marker}themes"; wpo theme list --fields=name,title,status,version,update,update_version,auto_update --format=json
+        echo "{$marker}url"; wpo option get siteurl
+        echo "{$marker}php"; "\$PHP_BIN" -r 'echo PHP_VERSION;'
+        echo
+        echo "{$marker}end"
+        BASH;
+    }
+
+    /**
+     * The start of every script: go to the site, make sure it is WordPress, and find WP-CLI and the PHP of the site.
+     */
+    public function locateWpCli(Site $site): string
+    {
         $directory = escapeshellarg($site->getWebDirectoryPath());
         $php = preg_match('/^\d+\.\d+$/', (string) $site->php_version) === 1 ? "/usr/bin/php{$site->php_version}" : '';
         $pharUrl = escapeshellarg((string) config('wordpress-overview.wp_cli_url'));
@@ -72,16 +94,6 @@ class SiteInspector
         fi
 
         PHP_BIN="{$php}"; [ -x "\$PHP_BIN" ] || PHP_BIN=\$(command -v php)
-        wpo() { "\$PHP_BIN" "\$WP" --skip-plugins --skip-themes --no-color "\$@" 2>/dev/null; }
-
-        echo "{$marker}core_version"; wpo core version
-        echo "{$marker}core_updates"; wpo core check-update --format=json
-        echo "{$marker}plugins"; wpo plugin list --fields=name,title,status,version,update,update_version,auto_update --format=json
-        echo "{$marker}themes"; wpo theme list --fields=name,title,status,version,update,update_version,auto_update --format=json
-        echo "{$marker}url"; wpo option get siteurl
-        echo "{$marker}php"; "\$PHP_BIN" -r 'echo PHP_VERSION;'
-        echo
-        echo "{$marker}end"
         BASH;
     }
 

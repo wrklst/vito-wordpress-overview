@@ -23,7 +23,24 @@ without logging in to every site.
 - Finds WordPress on its own. Sites of the types WordPress, PHP and PHP Blank are asked on their server whether
   they run WordPress; the others are left out.
 
-The plugin only reads. It does not install updates and changes nothing on your sites.
+Checks only read. Nothing on a site changes until someone installs an update from the overview.
+
+## Installing updates
+
+Open a site in the overview to update a single plugin or theme, all of them, WordPress itself, or everything on that
+site. **Update all sites** installs everything that is waiting on every site; a site can be left out of it with
+"Leave out of Update all sites" and is then only updated on its own.
+
+- Updates run with WP-CLI as the user of the site, with plugins and themes loaded, as in the WordPress dashboard:
+  commercial plugins announce their updates only then. A site that does not start that way is updated without them.
+- Only what the last check found waiting is installed.
+- The database is saved first, to `~/.vito-wordpress-overview/backups` of the site user (gzip, readable by that user
+  only, newest three kept). If saving fails, nothing is updated. Files are not saved: use Vito's backups for those.
+- The front page is requested before and after. A site that answered and now fails is marked "Update failed" and the
+  project's notification channels get a message. Nothing is rolled back automatically; restore the database with
+  `wp db import` and the old version with `wp plugin install <name> --version=<old> --force`.
+- Afterwards the object cache is flushed, and the page cache where a purge queue exists in `~/cache-purge`.
+- Updates take write access to the project (owner or admin) and are written to the server's logs in Vito.
 
 ## Requirements
 
@@ -68,6 +85,8 @@ Defaults live in [`config.php`](config.php). Override them in Vito's configurati
 | `stale_after_hours` | `6` | Checks older than this are marked as old |
 | `notify_on_new_updates` | `true` | Whether new waiting updates are sent to the notification channels |
 | `vito_navigation` | `true` | Whether Vito's main navigation gets the entry "WordPress" (see below) |
+| `backup_before_update` | `true` | Whether the database is saved before updates are installed |
+| `backups_to_keep` | `3` | How many of these backups are kept per site |
 | `wp_cli_url` | official `wp-cli.phar` | Where WP-CLI is downloaded from when a server has none |
 | `drop_tables_on_uninstall` | `false` | Whether uninstalling also drops the table |
 
@@ -85,12 +104,13 @@ from the Features of every server and site. Set `vito_navigation` to `false` to 
 
 ## Who can see what
 
-The overview shows the sites of all projects the signed-in user is a member of, with any role, because it only reads
-versions. Sites of other projects are neither shown nor can they be checked.
+The overview shows the sites of all projects the signed-in user is a member of, with any role, because a check only reads
+versions. Sites of other projects are neither shown nor can they be checked. Installing updates takes the role owner or
+admin in the project of the site.
 
 ## Limitations
 
-- No updates are installed from Vito. That is intended for now.
+- An update is not rolled back automatically when it breaks a site.
 - A site whose database is unreachable cannot be checked and is listed under "Could not be checked".
 - WordPress multisite networks are listed as one site.
 

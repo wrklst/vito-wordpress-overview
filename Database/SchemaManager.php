@@ -9,9 +9,19 @@ class SchemaManager
 {
     public const string TABLE = 'wordpress_overview_sites';
 
+    /** Checked once per process: this runs on every request of the plugin. */
+    private static bool $ready = false;
+
     public function ensureInstalled(): void
     {
+        if (self::$ready) {
+            return;
+        }
+
         if (Schema::hasTable(self::TABLE)) {
+            $this->addMissingColumns();
+            self::$ready = true;
+
             return;
         }
 
@@ -33,12 +43,46 @@ class SchemaManager
             $table->timestamp('checked_at')->nullable();
             $table->timestamps();
         });
+
+        $this->addMissingColumns();
+        self::$ready = true;
+    }
+
+    /**
+     * Columns that came with later versions. A plugin has no migrations Vito would run on an update, so the table
+     * is brought up to date here.
+     */
+    private function addMissingColumns(): void
+    {
+        $missing = array_diff(['update_status', 'update_log', 'update_started_at', 'update_finished_at', 'bulk_excluded'], Schema::getColumnListing(self::TABLE));
+
+        if ($missing === []) {
+            return;
+        }
+
+        Schema::table(self::TABLE, function (Blueprint $table) use ($missing): void {
+            foreach ($missing as $column) {
+                match ($column) {
+                    'update_status' => $table->string('update_status')->nullable(),
+                    'update_log' => $table->text('update_log')->nullable(),
+                    'update_started_at' => $table->timestamp('update_started_at')->nullable(),
+                    'update_finished_at' => $table->timestamp('update_finished_at')->nullable(),
+                    'bulk_excluded' => $table->boolean('bulk_excluded')->default(false),
+                };
+            }
+        });
+    }
+
+    public static function forget(): void
+    {
+        self::$ready = false;
     }
 
     public function uninstall(): void
     {
         if ((bool) config('wordpress-overview.drop_tables_on_uninstall', false)) {
             Schema::dropIfExists(self::TABLE);
+            self::$ready = false;
         }
     }
 }

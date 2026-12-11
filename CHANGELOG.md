@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- Waiting updates can be installed from the overview: a single plugin or theme, all plugins or themes of a site,
+  WordPress itself, everything on a site, or everything on all sites with **Update all sites**.
+- A site can be left out of "Update all sites" and is then only updated on its own.
+- Before anything is changed the database of the site is saved on its server
+  (`~/.vito-wordpress-overview/backups`, the newest three are kept). If that fails, nothing is updated.
+- The site is requested before and after an update. A site that answered before and fails afterwards is shown as a
+  failed update and reported to the notification channels of the project. Nothing is rolled back automatically.
+- Installing updates takes write access to the project (owner or admin); reading stays open to every member.
+- Updates are written to the logs of the server in Vito. Object and page caches are flushed afterwards.
+
 ## 0.3.1
 
 - The entry in Vito's navigation shows the WordPress logo and no label, which did not fit and could push the icon

@@ -4,6 +4,9 @@
 
     // Inside Vito's layout the page runs in a frame; every address it leads to has to stay in that mode.
     $mode = $embed ? ['embed' => 1] : [];
+
+    // What a form comes back to: the same filter, in the same mode.
+    $back = ($filter === 'all' ? [] : ['show' => $filter]) + $mode;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') === 'dark'])>
@@ -11,7 +14,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @if ($checking)
+    @if ($checking || $updating)
         <meta http-equiv="refresh" content="6">
     @endif
     @if ($embed)
@@ -90,6 +93,16 @@
         .detail ul { margin: 0; padding: 0; list-style: none; }
         .detail li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px dashed var(--border); }
         .detail code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .detail li form { flex: none; }
+        .detail li .what { flex: 1 1 auto; min-width: 0; }
+        .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+        .tools .muted { flex: 1 1 240px; }
+        .log { grid-column: 1 / -1; order: 5; }
+        .tools { order: 6; }
+        .domain .name { overflow: hidden; text-overflow: ellipsis; }
+        .domain .badge { margin-left: 6px; vertical-align: 1px; }
+        .log pre { margin: 4px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--row); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+        .btn[disabled] { opacity: .5; cursor: default; }
         .empty { padding: 40px 20px; text-align: center; }
         .only-narrow { display: none; }
         @media (max-width: 860px) {
@@ -116,13 +129,20 @@
             @endunless
             <form method="POST" action="{{ Urls::checkAll().($embed ? '?embed=1' : '') }}">
                 @csrf
-                <button class="btn btn-primary" type="submit">Check all now</button>
+                <button class="btn {{ $bulk > 0 ? '' : 'btn-primary' }}" type="submit">Check all now</button>
             </form>
+            @if ($bulk > 0)
+                <form method="POST" action="{{ Urls::updateAll($back) }}"
+                      onsubmit="return confirm('Install all waiting updates on {{ $bulk }} {{ Str::plural('site', $bulk) }}?\n\nThe database of each site is saved on its server first. Sites you took out of this are left alone.')">
+                    @csrf
+                    <button class="btn btn-primary" type="submit">Update all sites ({{ $bulk }})</button>
+                </form>
+            @endif
         </div>
     </div>
 
-    @if (session('wordpress-overview.status') || $checking)
-        <p class="notice" role="status">{{ session('wordpress-overview.status') ?? 'Sites are being checked. This page refreshes until they are done.' }}</p>
+    @if (session('wordpress-overview.status') || $checking || $updating)
+        <p class="notice" role="status">{{ session('wordpress-overview.status') ?? ($updating ? 'Sites are being updated. This page refreshes until they are done.' : 'Sites are being checked. This page refreshes until they are done.') }}</p>
     @endif
 
     <div class="stats">
@@ -155,11 +175,15 @@
                     $site = $row['site'];
                     $outdatedPlugins = $record?->outdated('plugins') ?? [];
                     $outdatedThemes = $record?->outdated('themes') ?? [];
+                    $busy = (bool) $record?->isUpdating();
+                    $failedUpdate = $record?->update_status === WordpressSite::UPDATE_FAILED;
                 @endphp
-                <details class="site">
+                {{-- A failed update stays open: it is what needs to be read. --}}
+                <details class="site" @if ($failedUpdate) open @endif>
                     <summary class="row">
                         <span class="domain">
-                            {{ $site->domain }}
+                            <span class="name">{{ $site->domain }}</span>
+                            @if ($record?->bulk_excluded) <span class="badge info" title="Left out of &quot;Update all sites&quot;">manual</span> @endif
                             <span class="only-narrow">
                                 {{ $site->server->name }} ·
                                 @if ($record?->isWordpress())
@@ -197,20 +221,32 @@
                             </span>
                         @endif
                         <span class="cell muted">
-                            @if ($record?->status === WordpressSite::CHECKING) Checking…
+                            @if ($busy) <span class="badge info">Updating…</span>
+                            @elseif ($failedUpdate) <span class="badge bad">Update failed</span>
+                            @elseif ($record?->status === WordpressSite::CHECKING) Checking…
                             @elseif ($record?->checked_at)
                                 {{ $record->checked_at->diffForHumans(short: true) }}
                                 @if ($record->isStale()) <span class="badge warn">old</span> @endif
                             @else – @endif
                         </span>
                         <span>
-                            <form method="POST" action="{{ Urls::check($site->id, ($filter === 'all' ? [] : ['show' => $filter]) + $mode) }}">
+                            <form method="POST" action="{{ Urls::check($site->id, $back) }}">
                                 @csrf
                                 <button class="btn btn-small" type="submit" aria-label="Check {{ $site->domain }} now">Check</button>
                             </form>
                         </span>
                     </summary>
                     <div class="detail">
+                        {{-- Shown whatever the check says: a site broken by an update may not be checkable either. --}}
+                        @if ($record?->update_log)
+                            <div class="log">
+                                <h3>
+                                    {{ $failedUpdate ? 'Last update failed' : 'Last update' }}
+                                    @if ($record->update_finished_at) · {{ $record->update_finished_at->diffForHumans() }} @endif
+                                </h3>
+                                <pre>{{ $record->update_log }}</pre>
+                            </div>
+                        @endif
                         @if ($record?->status === WordpressSite::FAILED)
                             <div><h3>Problem</h3><p>{{ $record->error }}</p></div>
                         @elseif ($record?->isWordpress())
@@ -221,7 +257,17 @@
                                 @else
                                     <ul>
                                         @foreach ($outdatedPlugins as $plugin)
-                                            <li><span>{{ $plugin['title'] ?? $plugin['name'] }} @if (($plugin['status'] ?? '') !== 'active') <span class="muted">({{ $plugin['status'] ?? '' }})</span> @endif</span><code>{{ $plugin['version'] ?? '?' }} → {{ $plugin['update_version'] ?? '?' }}</code></li>
+                                            <li>
+                                                <span class="what">{{ $plugin['title'] ?? $plugin['name'] }} @if (($plugin['status'] ?? '') !== 'active') <span class="muted">({{ $plugin['status'] ?? '' }})</span> @endif</span>
+                                                <code>{{ $plugin['version'] ?? '?' }} → {{ $plugin['update_version'] ?? '?' }}</code>
+                                                @if ($row['canUpdate'])
+                                                    <form method="POST" action="{{ Urls::update($site->id, $back) }}">
+                                                        @csrf
+                                                        <input type="hidden" name="what" value="plugin"><input type="hidden" name="name" value="{{ $plugin['name'] }}">
+                                                        <button class="btn btn-small" type="submit" @disabled($busy) aria-label="Update {{ $plugin['title'] ?? $plugin['name'] }} on {{ $site->domain }}">Update</button>
+                                                    </form>
+                                                @endif
+                                            </li>
                                         @endforeach
                                     </ul>
                                 @endif
@@ -233,7 +279,17 @@
                                 @else
                                     <ul>
                                         @foreach ($outdatedThemes as $theme)
-                                            <li><span>{{ $theme['title'] ?? $theme['name'] }}</span><code>{{ $theme['version'] ?? '?' }} → {{ $theme['update_version'] ?? '?' }}</code></li>
+                                            <li>
+                                                <span class="what">{{ $theme['title'] ?? $theme['name'] }}</span>
+                                                <code>{{ $theme['version'] ?? '?' }} → {{ $theme['update_version'] ?? '?' }}</code>
+                                                @if ($row['canUpdate'])
+                                                    <form method="POST" action="{{ Urls::update($site->id, $back) }}">
+                                                        @csrf
+                                                        <input type="hidden" name="what" value="theme"><input type="hidden" name="name" value="{{ $theme['name'] }}">
+                                                        <button class="btn btn-small" type="submit" @disabled($busy) aria-label="Update {{ $theme['title'] ?? $theme['name'] }} on {{ $site->domain }}">Update</button>
+                                                    </form>
+                                                @endif
+                                            </li>
                                         @endforeach
                                     </ul>
                                 @endif
@@ -241,6 +297,35 @@
                                 <p><a href="{{ $record->site_url }}" rel="noopener noreferrer" target="_blank">{{ $record->site_url }}</a></p>
                                 <p class="muted">{{ count($record->plugins ?? []) }} plugins, {{ collect($record->plugins ?? [])->where('auto_update', 'on')->count() }} of them update automatically.</p>
                             </div>
+                            @if ($row['canUpdate'])
+                                <div class="tools">
+                                    @if ($record->isOutdated())
+                                        <form method="POST" action="{{ Urls::update($site->id, $back) }}"
+                                              onsubmit="return confirm('Install all waiting updates on {{ $site->domain }}?\n\nThe database is saved on the server first.')">
+                                            @csrf
+                                            <input type="hidden" name="what" value="all">
+                                            <button class="btn btn-small btn-primary" type="submit" @disabled($busy)>Update everything</button>
+                                        </form>
+                                    @endif
+                                    @foreach (['core' => $record->core_update_version ? "WordPress to {$record->core_update_version}" : null, 'plugins' => count($outdatedPlugins) > 1 ? 'All '.count($outdatedPlugins).' plugins' : null, 'themes' => count($outdatedThemes) > 1 ? 'All '.count($outdatedThemes).' themes' : null] as $what => $label)
+                                        @if ($label)
+                                            <form method="POST" action="{{ Urls::update($site->id, $back) }}" @if ($what === 'core') onsubmit="return confirm('Update WordPress itself on {{ $site->domain }} to {{ $record->core_update_version }}?\n\nThe database is saved on the server first.')" @endif>
+                                                @csrf
+                                                <input type="hidden" name="what" value="{{ $what }}">
+                                                <button class="btn btn-small" type="submit" @disabled($busy)>{{ $label }}</button>
+                                            </form>
+                                        @endif
+                                    @endforeach
+                                    <span class="muted">
+                                        @if ($record->bulk_excluded) Left out of "Update all sites". @endif
+                                    </span>
+                                    <form method="POST" action="{{ Urls::bulk($site->id, $back) }}">
+                                        @csrf
+                                        <input type="hidden" name="exclude" value="{{ $record->bulk_excluded ? 0 : 1 }}">
+                                        <button class="btn btn-small" type="submit">{{ $record->bulk_excluded ? 'Include in "Update all sites"' : 'Leave out of "Update all sites"' }}</button>
+                                    </form>
+                                </div>
+                            @endif
                         @else
                             <div><p class="muted">Nothing to show yet.</p></div>
                         @endif

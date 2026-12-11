@@ -39,6 +39,40 @@ class Urls
     }
 
     /**
+     * @param  array<string, mixed>  $query
+     */
+    public static function update(int $siteId, array $query = []): string
+    {
+        return self::withQuery(url('/'.self::PREFIX."/sites/{$siteId}/update"), $query);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     */
+    public static function updateAll(array $query = []): string
+    {
+        return self::withQuery(url('/'.self::PREFIX.'/update'), $query);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     */
+    public static function bulk(int $siteId, array $query = []): string
+    {
+        return self::withQuery(url('/'.self::PREFIX."/sites/{$siteId}/bulk"), $query);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     */
+    private static function withQuery(string $url, array $query): string
+    {
+        $query = array_filter($query, fn (mixed $value): bool => $value !== null && $value !== '');
+
+        return $url.($query === [] ? '' : '?'.http_build_query($query));
+    }
+
+    /**
      * The overview inside Vito's layout, where the navigation script is switched on; its own page otherwise.
      */
     public static function inVito(): string

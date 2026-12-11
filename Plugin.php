@@ -79,6 +79,9 @@ class Plugin extends AbstractPlugin
                 Route::get('/summary', [OverviewController::class, 'summary'])->name('summary');
                 Route::post('/check', [OverviewController::class, 'checkAll'])->name('check-all');
                 Route::post('/sites/{site}/check', [OverviewController::class, 'check'])->name('check');
+                Route::post('/update', [OverviewController::class, 'updateAll'])->name('update-all');
+                Route::post('/sites/{site}/update', [OverviewController::class, 'update'])->name('update');
+                Route::post('/sites/{site}/bulk', [OverviewController::class, 'bulk'])->name('bulk');
             });
 
         // The navigation script is also loaded on the sign-in page (see InjectNavigation), so it is served without

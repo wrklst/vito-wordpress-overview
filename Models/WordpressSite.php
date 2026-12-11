@@ -26,6 +26,11 @@ use Illuminate\Support\Carbon;
  * @property ?array<int, array<string, mixed>> $themes
  * @property ?string $error
  * @property ?Carbon $checked_at
+ * @property ?string $update_status
+ * @property ?string $update_log
+ * @property ?Carbon $update_started_at
+ * @property ?Carbon $update_finished_at
+ * @property bool $bulk_excluded
  * @property ?Site $site
  */
 class WordpressSite extends Model
@@ -39,6 +44,12 @@ class WordpressSite extends Model
     public const string NOT_WORDPRESS = 'not_wordpress';
 
     public const string FAILED = 'failed';
+
+    public const string UPDATING = 'updating';
+
+    public const string UPDATE_DONE = 'done';
+
+    public const string UPDATE_FAILED = 'failed';
 
     protected $table = SchemaManager::TABLE;
 
@@ -60,6 +71,16 @@ class WordpressSite extends Model
     public function isOutdated(): bool
     {
         return $this->isWordpress() && ($this->core_update_version !== null || $this->plugin_updates > 0 || $this->theme_updates > 0);
+    }
+
+    /**
+     * An update that was started and has not reported back. After twenty minutes it counts as lost, so a site
+     * cannot stay locked by a worker that died.
+     */
+    public function isUpdating(): bool
+    {
+        return $this->update_status === self::UPDATING
+            && ($this->update_started_at === null || $this->update_started_at->gt(now()->subMinutes(20)));
     }
 
     public function isStale(): bool
@@ -106,6 +127,9 @@ class WordpressSite extends Model
             'plugin_updates' => 'integer',
             'theme_updates' => 'integer',
             'checked_at' => 'datetime',
+            'update_started_at' => 'datetime',
+            'update_finished_at' => 'datetime',
+            'bulk_excluded' => 'boolean',
         ];
     }
 }

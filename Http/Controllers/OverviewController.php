@@ -7,13 +7,16 @@ use App\Models\Site;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\UpdateSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Updater\SiteUpdater;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class OverviewController extends Controller
@@ -25,7 +28,7 @@ class OverviewController extends Controller
         $sites = $this->accessibleSites($request)->with(['server.project'])->orderBy('domain')->get();
         $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
 
-        $rows = $sites->map(fn (Site $site): array => $this->row($site, $records->get($site->id)));
+        $rows = $sites->map(fn (Site $site): array => $this->row($request, $site, $records->get($site->id)));
         $wordpress = $rows->filter(fn (array $row): bool => (bool) $row['record']?->isWordpress());
 
         $filter = in_array($request->query('show'), ['outdated', 'current', 'problems'], true) ? $request->query('show') : 'all';
@@ -54,6 +57,8 @@ class OverviewController extends Controller
             ],
             'embed' => $request->boolean('embed'),
             'checking' => $rows->contains(fn (array $row): bool => $row['record']?->status === WordpressSite::CHECKING),
+            'updating' => $rows->contains(fn (array $row): bool => (bool) $row['record']?->isUpdating()),
+            'bulk' => $rows->filter(fn (array $row): bool => $this->inBulk($row))->count(),
             'lastCheck' => $records->max('checked_at'),
         ]);
     }
@@ -73,6 +78,68 @@ class OverviewController extends Controller
         app(SchemaManager::class)->ensureInstalled();
 
         InspectSiteJob::start($this->accessibleSites($request)->findOrFail($site));
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')));
+    }
+
+    /**
+     * Install waiting updates of one site: everything, the core, all plugins or themes, or a single one.
+     */
+    public function update(Request $request, SiteUpdater $updater, int $site): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $site = $this->updatableSite($request, $site);
+        $what = $request->input('what');
+
+        abort_unless(in_array($what, ['all', 'core', 'plugins', 'themes', 'plugin', 'theme'], true), 422);
+
+        $record = WordpressSite::query()->where('site_id', $site->id)->first();
+        $plan = $record?->isWordpress() ? $updater->plan($record, $what, $request->string('name')->toString()) : null;
+
+        $message = match (true) {
+            $plan === null || $updater->isEmpty($plan) => "Nothing of that is waiting on {$site->domain}. Check the site to see its current state.",
+            ! UpdateSiteJob::start($site, $plan) => "{$site->domain} is already being updated.",
+            default => "Updating {$site->domain}. This page refreshes until it is done.",
+        };
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')))->with('wordpress-overview.status', $message);
+    }
+
+    /**
+     * Install everything that is waiting on every site the user may change, except the sites taken out of this.
+     */
+    public function updateAll(Request $request, SiteUpdater $updater): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $sites = $this->accessibleSites($request)->with(['server.project'])->get();
+        $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
+
+        $started = $sites
+            ->filter(fn (Site $site): bool => $this->inBulk($this->row($request, $site, $records->get($site->id))))
+            ->filter(fn (Site $site): bool => UpdateSiteJob::start($site, $updater->plan($records->get($site->id), 'all')))
+            ->count();
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')))->with(
+            'wordpress-overview.status',
+            $started === 0 ? 'No site has updates waiting that can be installed from here.' : "Updating {$started} ".Str::plural('site', $started).'. This page refreshes until they are done.',
+        );
+    }
+
+    /**
+     * Take a site out of "Update all sites", or put it back.
+     */
+    public function bulk(Request $request, int $site): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $site = $this->updatableSite($request, $site);
+
+        WordpressSite::query()->updateOrCreate(
+            ['site_id' => $site->id],
+            ['server_id' => $site->server_id, 'bulk_excluded' => $request->boolean('exclude')],
+        );
 
         return redirect()->to(Urls::index($request->only('show', 'embed')));
     }
@@ -105,15 +172,43 @@ class OverviewController extends Controller
     /**
      * A site together with what the last check found; a site that was never checked has no record.
      *
-     * @return array{site: Site, record: ?WordpressSite}
+     * @return array{site: Site, record: ?WordpressSite, canUpdate: bool}
      */
-    private function row(Site $site, ?WordpressSite $record): array
+    private function row(Request $request, Site $site, ?WordpressSite $record): array
     {
-        return ['site' => $site, 'record' => $record];
+        return ['site' => $site, 'record' => $record, 'canUpdate' => $this->canUpdate($request, $site)];
     }
 
     /**
-     * @param  array{site: Site, record: ?WordpressSite}  $row
+     * Installing updates changes a site, so it takes what Vito asks for changing the site itself.
+     */
+    private function canUpdate(Request $request, Site $site): bool
+    {
+        return (bool) $request->user()?->can('update', [$site, $site->server]);
+    }
+
+    private function updatableSite(Request $request, int $id): Site
+    {
+        $site = $this->accessibleSites($request)->with('server.project')->findOrFail($id);
+
+        abort_unless($this->canUpdate($request, $site), 403);
+
+        return $site;
+    }
+
+    /**
+     * Whether "Update all sites" would update this one.
+     *
+     * @param  array{site: Site, record: ?WordpressSite, canUpdate: bool}  $row
+     */
+    private function inBulk(array $row): bool
+    {
+        return $row['canUpdate'] && $row['record'] !== null && $row['record']->isOutdated()
+            && ! $row['record']->bulk_excluded && ! $row['record']->isUpdating();
+    }
+
+    /**
+     * @param  array{site: Site, record: ?WordpressSite, canUpdate: bool}  $row
      */
     private function hasUpdatesWaiting(array $row): bool
     {
@@ -121,7 +216,8 @@ class OverviewController extends Controller
     }
 
     /**
-     * The sites of all projects the user is a member of. Reading versions needs no more than read access.
+     * The sites of all projects the user is a member of. Reading versions needs no more than read access; updates
+     * are checked on top of this, see canUpdate().
      *
      * @return Builder<Site>
      */
