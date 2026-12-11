@@ -363,3 +363,8 @@ test('starting again with the features already in the configuration does not fai
     expect(config('server.features.'.Plugin::FEATURE.'.actions'))->toHaveKey('open')
         ->and(config('site.types.php-blank.features.'.Plugin::FEATURE.'.actions'))->toHaveKeys(['check', 'open']);
 });
+
+test('inside vito the overview takes its appearance from the page around it', function (): void {
+    $this->get(Urls::index(['embed' => 1]))->assertOk()->assertSee('window.parent.document.documentElement', false);
+    $this->get(Urls::index())->assertOk()->assertDontSee('window.parent.document.documentElement', false)->assertSee("localStorage.getItem('appearance')", false);
+});

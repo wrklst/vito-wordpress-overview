@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+- The entry in Vito's navigation shows the WordPress logo and no label, which did not fit and could push the icon
+  out of view.
+- Inside Vito's layout the overview follows the appearance of Vito's page. It stayed light when dark was chosen in
+  Vito while the system was set to light. The page at `/wordpress-overview` reads the choice from the browser as
+  Vito does.
+
 ## 0.3.0
 
 - The overview has an entry **WordPress** in Vito's main navigation, with the number of sites that have updates

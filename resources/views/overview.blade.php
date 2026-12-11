@@ -23,9 +23,22 @@
     @endif
     <title>WordPress Overview · {{ config('app.name', 'VitoDeploy') }}</title>
     <script>
-        if ('{{ $appearance ?? 'system' }}' === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            document.documentElement.classList.add('dark');
-        }
+        // Vito keeps the chosen appearance in the browser; what the server knows of it can be out of date.
+        (() => {
+            let mode = '{{ $appearance ?? 'system' }}';
+            try { mode = localStorage.getItem('appearance') || mode; } catch (e) {}
+            let dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            @if ($embed)
+                // Inside Vito's page, that page decides, also when the appearance is switched while this is open.
+                try {
+                    const theirs = window.parent.document.documentElement;
+                    dark = theirs.classList.contains('dark');
+                    new MutationObserver(() => document.documentElement.classList.toggle('dark', theirs.classList.contains('dark')))
+                        .observe(theirs, { attributes: true, attributeFilter: ['class'] });
+                } catch (e) {}
+            @endif
+            document.documentElement.classList.toggle('dark', dark);
+        })();
     </script>
     <style>
         :root { --bg: #fafafa; --card: #fff; --text: #18181b; --muted: #71717a; --border: #e4e4e7; --accent: #18181b; --accent-text: #fff;
