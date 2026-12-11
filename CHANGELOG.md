@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Sites are checked every hour instead of once a day (`check_interval_minutes`).
+- The status of a site, and of all WordPress sites of a server, is shown inside Vito's own Features dialogs.
+- A message goes to the notification channels of the project when a check finds updates that were not waiting before.
+- Checks no longer write a server log each.
+
 ## 0.1.1
 
 - Fixed: with Vito's route cache, pages and API endpoints that list servers or sites failed with a server error as

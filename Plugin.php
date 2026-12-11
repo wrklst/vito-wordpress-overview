@@ -85,7 +85,7 @@ class Plugin extends AbstractPlugin
             ->register();
 
         RegisterServerFeatureAction::make(self::FEATURE, 'open')
-            ->label('Open overview')
+            ->label('Status')
             ->handler(OpenOverviewForServer::class)
             ->register();
 
@@ -101,21 +101,25 @@ class Plugin extends AbstractPlugin
                 ->register();
 
             RegisterSiteFeatureAction::make($type, self::FEATURE, 'open')
-                ->label('Open overview')
+                ->label('Status')
                 ->handler(OpenOverviewForSite::class)
                 ->register();
         }
     }
 
     /**
-     * Check every site once a day, so the overview is current without anyone asking for it.
+     * Check every site regularly, every hour unless configured otherwise, so the overview is current without
+     * anyone asking for it.
      */
     private function registerSchedule(): void
     {
         $register = static function (Schedule $schedule): void {
-            $schedule->command('wordpress-overview:check')
-                ->dailyAt((string) config('wordpress-overview.daily_check_at'))
-                ->withoutOverlapping();
+            $minutes = max(5, (int) config('wordpress-overview.check_interval_minutes', 60));
+
+            // Seven minutes past, to stay clear of the jobs Vito itself starts on the hour.
+            $expression = $minutes >= 60 ? '7 */'.max(1, intdiv($minutes, 60)).' * * *' : "*/{$minutes} * * * *";
+
+            $schedule->command('wordpress-overview:check')->cron($expression)->withoutOverlapping();
         };
 
         app()->resolved(Schedule::class) ? $register(app(Schedule::class)) : app()->afterResolving(Schedule::class, $register);

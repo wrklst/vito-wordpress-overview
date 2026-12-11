@@ -1,8 +1,10 @@
 <?php
 
+use App\Facades\Notifier;
 use App\Facades\SSH;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\ServerLog;
 use App\Models\Site;
 use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
@@ -12,10 +14,12 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures\OpenOverview;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -112,6 +116,7 @@ test('a check stores what wp-cli reports on the server', function (): void {
     (new InspectSiteJob($this->site->id))->handle(app(SiteInspector::class));
 
     $ssh->assertExecutedContains('plugin list');
+    expect(ServerLog::query()->count())->toBe(0);
 
     expect(WordpressSite::query()->where('site_id', $this->site->id)->sole())
         ->status->toBe(WordpressSite::CHECKED)
@@ -182,4 +187,57 @@ test('no address of the plugin is resolved by route name', function (): void {
     foreach ($files as $file) {
         expect($file->getContents())->not->toContain("route('wordpress-overview")->not->toContain('->route(');
     }
+});
+
+test('the status of a site is shown in its features inside vito', function (): void {
+    wordpressRecord($this->site, ['core_update_version' => '6.9']);
+    Sanctum::actingAs($this->user, ['read']);
+
+    $form = $this->getJson(route('api.projects.servers.sites.show', ['project' => $this->server->project_id, 'server' => $this->server->id, 'site' => $this->site->id]))
+        ->assertOk()->json('features.'.Plugin::FEATURE.'.actions.open.form');
+
+    expect($form[0]['label'])->toBe('WordPress 6.8.1 on PHP 8.4.1: core 6.9, 1 plugin waiting')
+        ->and($form[0]['description'])->toContain('WooCommerce 9.0.0 → 9.1.2')
+        ->and($form[0]['options'])->toBe(['type' => 'warning'])
+        ->and($form[1]['link']['url'])->toBe(Urls::index());
+});
+
+test('the features of a server summarise its wordpress sites', function (): void {
+    wordpressRecord($this->site);
+    Sanctum::actingAs($this->user, ['read']);
+
+    $form = $this->getJson(route('api.projects.servers.show', ['project' => $this->server->project_id, 'server' => $this->server->id]))
+        ->assertOk()->json('features.'.Plugin::FEATURE.'.actions.open.form');
+
+    expect($form[0]['label'])->toBe('1 of 1 WordPress sites have updates waiting')->and($form[0]['description'])->toBe('shop.example: 1 plugin');
+});
+
+test('vito still lists servers when the table of the plugin is missing', function (): void {
+    Schema::drop('wordpress_overview_sites');
+    Sanctum::actingAs($this->user, ['read']);
+
+    $this->getJson(route('api.projects.servers', ['project' => $this->server->project_id]))->assertOk();
+    $this->getJson(route('api.projects.servers.sites.show', ['project' => $this->server->project_id, 'server' => $this->server->id, 'site' => $this->site->id]))->assertOk();
+});
+
+test('the project is notified about updates that were not waiting at the last check, but not at the first check', function (): void {
+    Notifier::shouldReceive('send')->once()->withArgs(fn ($site, $notification): bool => $site->is($this->site)
+        && str_contains($notification->rawText(), 'shop.example: Akismet 5.4')
+        && ! str_contains($notification->rawText(), 'WooCommerce'));
+
+    $output = fn (string $plugins): string => "###wpo:core_version\n6.8.1\n###wpo:core_updates\n[]\n###wpo:plugins\n{$plugins}\n###wpo:themes\n[]\n###wpo:url\nhttps://shop.example\n###wpo:php\n8.4.1\n###wpo:end\n";
+    $woo = '{"name":"woocommerce","title":"WooCommerce","version":"9.0.0","update":"available","update_version":"9.1.2"}';
+
+    SSH::fake($output("[{$woo}]"));
+    app(SiteInspector::class)->inspect($this->site);
+
+    SSH::fake($output("[{$woo},".'{"name":"akismet","title":"Akismet","version":"5.3","update":"available","update_version":"5.4"}]'));
+    app(SiteInspector::class)->inspect($this->site);
+});
+
+test('all sites are checked every hour', function (): void {
+    $event = collect(app(Schedule::class)->events())
+        ->first(fn ($event): bool => str_contains($event->command ?? '', 'wordpress-overview:check'));
+
+    expect($event)->not->toBeNull()->and($event->expression)->toBe('7 */1 * * *');
 });

@@ -16,7 +16,7 @@ class CheckCommand extends Command
 {
     protected $signature = 'wordpress-overview:check {--site= : Only check the site with this ID}';
 
-    protected $description = 'Queue a check of the WordPress versions of all sites';
+    protected $description = 'Queue a check of the WordPress versions of all sites (runs every hour by default)';
 
     public function handle(): int
     {

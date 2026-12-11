@@ -12,7 +12,11 @@ without logging in to every site.
 - Shows for each site the WordPress version and a waiting core update, the PHP version, and how many plugins and
   themes have updates. Open a site to see which plugins and themes, with the installed and the new version.
 - Filters: all sites, sites with updates waiting, sites that are up to date, sites that could not be checked.
-- Checks all sites once a day, and on demand with "Check all now" or per site.
+- Checks all sites every hour, and on demand with "Check all now" or per site.
+- Shows the status of a site inside Vito, under **Features** of the site, and a summary of all WordPress sites of a
+  server under **Features** of the server.
+- Sends a message to the notification channels of the project (Slack, Discord, Telegram, email) when a check finds
+  updates that were not waiting before.
 - Finds WordPress on its own. Sites of the types WordPress, PHP and PHP Blank are asked on their server whether
   they run WordPress; the others are left out.
 
@@ -57,12 +61,13 @@ Defaults live in [`config.php`](config.php). Override them in Vito's configurati
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `daily_check_at` | `04:30` | When the daily check runs, in the timezone of the Vito instance |
-| `stale_after_hours` | `36` | Checks older than this are marked as old |
+| `check_interval_minutes` | `60` | How often all sites are checked |
+| `stale_after_hours` | `6` | Checks older than this are marked as old |
+| `notify_on_new_updates` | `true` | Whether new waiting updates are sent to the notification channels |
 | `wp_cli_url` | official `wp-cli.phar` | Where WP-CLI is downloaded from when a server has none |
 | `drop_tables_on_uninstall` | `false` | Whether uninstalling also drops the table |
 
-The daily check is the command `php artisan wordpress-overview:check`; `--site=ID` checks a single site.
+The hourly check is the command `php artisan wordpress-overview:check`; `--site=ID` checks a single site.
 
 ## Who can see what
 

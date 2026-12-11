@@ -20,7 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The moving release branch: what users install the plugin into.
+          # A tagged release, as installed on production instances.
+          - vito-ref: "4.3.0"
+            experimental: false
+          # The moving release branch: early warning for upstream changes.
           - vito-ref: "4.x"
             experimental: false
 
@@ -75,9 +78,10 @@ jobs:
         working-directory: vito
         run: php artisan test "${PLUGIN_PATH}/tests"
 
-      # Vito caches its routes in production; the plugin has to work with that.
-      - name: Action forms resolve with cached routes
+      # Vito caches its routes and configuration in production; the plugin has to work with that.
+      - name: Action forms resolve with cached routes and configuration
         working-directory: vito
         run: |
+          php artisan config:cache
           php artisan route:cache
-          php artisan tinker --execute '(new App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin)->boot(); $server = new App\Models\Server; foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"]($server))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok
+          php artisan tinker --execute '(new App\\Vito\\Plugins\\Wrklst\\VitoWordpressOverview\\Plugin)->boot(); foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\\Models\\Server))->form()?->toArray(); } foreach (config("site.types.php-blank.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\\Models\\Site))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok

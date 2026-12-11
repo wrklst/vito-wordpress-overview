@@ -113,7 +113,7 @@
     </nav>
 
     @if ($counts['unchecked'] > 0)
-        <p class="muted" style="margin-top:12px">{{ $counts['unchecked'] }} {{ Str::plural('site', $counts['unchecked']) }} not checked yet. Use "Check all now", or wait for the daily check.</p>
+        <p class="muted" style="margin-top:12px">{{ $counts['unchecked'] }} {{ Str::plural('site', $counts['unchecked']) }} not checked yet. Use "Check all now", or wait for the next hourly check.</p>
     @endif
 
     @forelse ($groups as $name => $rows)

@@ -2,8 +2,11 @@
 
 namespace App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector;
 
+use App\Facades\Notifier;
 use App\Models\Site;
+use App\Notifications\GenericNotification;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Throwable;
 
 /**
@@ -20,9 +23,12 @@ class SiteInspector
     {
         $record = WordpressSite::query()->firstOrNew(['site_id' => $site->id]);
         $record->server_id = $site->server_id;
+        $wasChecked = $record->wp_version !== null;
+        $before = $record->waiting();
 
         try {
-            $output = $site->ssh()->exec($this->script($site), 'wordpress-overview-check', $site->id, timeout: 180);
+            // No server log is written: with hourly checks of every site the logs would drown in them.
+            $output = $site->ssh()->exec($this->script($site), timeout: 180);
             $record->fill($this->parse($output, $site));
         } catch (Throwable $exception) {
             $record->fill(['status' => WordpressSite::FAILED, 'error' => mb_substr($exception->getMessage(), 0, 1000)]);
@@ -30,6 +36,14 @@ class SiteInspector
 
         $record->checked_at = now();
         $record->save();
+
+        $new = array_diff_key($record->waiting(), $before);
+
+        if ($wasChecked && $new !== [] && $record->status === WordpressSite::CHECKED && config('wordpress-overview.notify_on_new_updates', true)) {
+            rescue(fn () => Notifier::send($site, new GenericNotification(
+                "WordPress updates waiting on {$site->domain}: ".implode(', ', $new).'. '.Urls::index(['show' => 'outdated']),
+            )), report: false);
+        }
 
         return $record;
     }

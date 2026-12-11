@@ -1,11 +1,15 @@
 <?php
 
 return [
-    // When the daily check of all sites runs, in the timezone of the Vito instance.
-    'daily_check_at' => '04:30',
+    // How often all sites are checked. At least every 5 minutes; from 60 on, whole hours are used.
+    'check_interval_minutes' => 60,
 
     // A check that is older than this many hours is shown as out of date in the overview.
-    'stale_after_hours' => 36,
+    'stale_after_hours' => 6,
+
+    // Whether a message goes to the notification channels of the project when a check finds updates that were
+    // not waiting before. The first check of a site never notifies.
+    'notify_on_new_updates' => true,
 
     // Where WP-CLI is downloaded from when a server does not have it. It is stored in the home directory
     // of the site user and never installed system-wide.

@@ -64,7 +64,7 @@ class WordpressSite extends Model
 
     public function isStale(): bool
     {
-        return $this->checked_at === null || $this->checked_at->lt(now()->subHours((int) config('wordpress-overview.stale_after_hours', 36)));
+        return $this->checked_at === null || $this->checked_at->lt(now()->subHours((int) config('wordpress-overview.stale_after_hours', 6)));
     }
 
     /**
@@ -75,6 +75,24 @@ class WordpressSite extends Model
     public function outdated(string $kind): array
     {
         return array_values(array_filter($this->{$kind} ?? [], fn (array $item): bool => ($item['update'] ?? '') === 'available'));
+    }
+
+    /**
+     * Everything that is waiting, as keys that tell one waiting update from another.
+     *
+     * @return array<string, string> Key => description, such as "plugin:woocommerce:9.1.2" => "WooCommerce 9.1.2".
+     */
+    public function waiting(): array
+    {
+        $waiting = $this->core_update_version ? ["core:{$this->core_update_version}" => "WordPress {$this->core_update_version}"] : [];
+
+        foreach (['plugin' => 'plugins', 'theme' => 'themes'] as $kind => $attribute) {
+            foreach ($this->outdated($attribute) as $item) {
+                $waiting["{$kind}:{$item['name']}:".($item['update_version'] ?? '')] = ($item['title'] ?? $item['name']).' '.($item['update_version'] ?? '');
+            }
+        }
+
+        return $waiting;
     }
 
     /**
