@@ -1,0 +1,92 @@
+# WordPress Overview for VitoDeploy
+
+A [VitoDeploy](https://vitodeploy.com) plugin that shows, on one page, which WordPress sites across all your servers
+have updates waiting: WordPress core, plugins and themes.
+
+It is made for people who run many WordPress installations on Vito and want to keep track of what is outdated
+without logging in to every site.
+
+## What it does
+
+- Lists every WordPress site of all projects you are a member of, grouped by project and server.
+- Shows for each site the WordPress version and a waiting core update, the PHP version, and how many plugins and
+  themes have updates. Open a site to see which plugins and themes, with the installed and the new version.
+- Filters: all sites, sites with updates waiting, sites that are up to date, sites that could not be checked.
+- Checks all sites once a day, and on demand with "Check all now" or per site.
+- Finds WordPress on its own. Sites of the types WordPress, PHP and PHP Blank are asked on their server whether
+  they run WordPress; the others are left out.
+
+The plugin only reads. It does not install updates and changes nothing on your sites.
+
+## Requirements
+
+- VitoDeploy 4.x
+- WP-CLI on the server is used when it is there. Where it is missing, the plugin downloads `wp-cli.phar` into
+  `~/.vito-wordpress-overview` in the home directory of the site user. Nothing is installed system-wide.
+
+## Installation
+
+1. In Vito, open **Admin → Plugins → Community** and install **WordPress Overview**, or install it from the
+   repository URL `https://github.com/wrklst/vito-wordpress-overview`.
+2. Enable the plugin under **Installed**.
+3. Open the overview at `/wordpress-overview` on your Vito instance. It is also linked from the **Features** of every
+   server and of every site that could run WordPress.
+4. Click **Check all now** for the first check.
+
+## How a check works
+
+For each site the plugin opens one SSH session as the user of the site and runs WP-CLI in the web directory:
+
+```
+wp core version
+wp core check-update --format=json
+wp plugin list   --fields=name,title,status,version,update,update_version,auto_update --format=json
+wp theme list    --fields=name,title,status,version,update,update_version,auto_update --format=json
+wp option get siteurl
+```
+
+Every command runs with `--skip-plugins --skip-themes`, so no plugin or theme code is loaded: a broken plugin cannot
+break the check. The answers are stored in the table `wordpress_overview_sites` of your Vito database.
+
+Which updates are waiting is what WordPress itself knows from its own update check, which it runs twice a day.
+Updates of commercial plugins show up when the plugin reports them to WordPress the usual way.
+
+## Configuration
+
+Defaults live in [`config.php`](config.php). Override them in Vito's configuration under the key `wordpress-overview`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `daily_check_at` | `04:30` | When the daily check runs, in the timezone of the Vito instance |
+| `stale_after_hours` | `36` | Checks older than this are marked as old |
+| `wp_cli_url` | official `wp-cli.phar` | Where WP-CLI is downloaded from when a server has none |
+| `drop_tables_on_uninstall` | `false` | Whether uninstalling also drops the table |
+
+The daily check is the command `php artisan wordpress-overview:check`; `--site=ID` checks a single site.
+
+## Who can see what
+
+The overview shows the sites of all projects the signed-in user is a member of, with any role, because it only reads
+versions. Sites of other projects are neither shown nor can they be checked.
+
+## Limitations
+
+- No updates are installed from Vito. That is intended for now.
+- A site whose database is unreachable cannot be checked and is listed under "Could not be checked".
+- WordPress multisite networks are listed as one site.
+
+## Development
+
+The plugin only resolves inside a VitoDeploy checkout. Copy it to
+`app/Vito/Plugins/Wrklst/VitoWordpressOverview` and run from the Vito root:
+
+```sh
+composer dump-autoload
+php artisan test app/Vito/Plugins/Wrklst/VitoWordpressOverview/tests
+./vendor/bin/phpstan analyse -c app/Vito/Plugins/Wrklst/VitoWordpressOverview/phpstan.neon
+./vendor/bin/pint app/Vito/Plugins/Wrklst/VitoWordpressOverview --config app/Vito/Plugins/Wrklst/VitoWordpressOverview/pint.json
+```
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE), the license of VitoDeploy itself.

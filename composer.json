@@ -1,0 +1,58 @@
+{
+    "$schema": "https://raw.githubusercontent.com/vitodeploy/plugins/main/schema/manifest.schema.json",
+    "name": "wrklst/vito-wordpress-overview",
+    "description": "See across all VitoDeploy servers which WordPress sites have outdated core, plugins or themes.",
+    "version": "0.1.0",
+    "type": "vito-plugin",
+    "license": "AGPL-3.0-only",
+    "keywords": [
+        "vitodeploy",
+        "vitodeploy-plugin",
+        "wordpress",
+        "updates"
+    ],
+    "authors": [
+        {
+            "name": "WrkLst",
+            "homepage": "https://github.com/wrklst"
+        }
+    ],
+    "require": {
+        "php": "^8.4"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.10"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\Vito\\Plugins\\Wrklst\\VitoWordpressOverview\\": ""
+        },
+        "exclude-from-classmap": [
+            "/tests/"
+        ]
+    },
+    "scripts": {
+        "lint": "pint",
+        "lint:test": "pint --test"
+    },
+    "extra": {
+        "vito": {
+            "name": "WordPress Overview",
+            "categories": [
+                "wordpress",
+                "monitoring"
+            ],
+            "homepage": "https://github.com/wrklst/vito-wordpress-overview",
+            "repository": "https://github.com/wrklst/vito-wordpress-overview",
+            "author": {
+                "name": "WrkLst",
+                "github": "wrklst"
+            },
+            "official": false,
+            "min_vito_version": "4.0.0"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

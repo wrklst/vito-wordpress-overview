@@ -1,0 +1,174 @@
+<?php
+
+namespace App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector;
+
+use App\Models\Site;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
+use Throwable;
+
+/**
+ * Asks a site on its server whether it runs WordPress and which versions of core, plugins and themes it has.
+ *
+ * It only reads. WP-CLI runs as the user of the site with plugins and themes not loaded, so a broken plugin
+ * cannot break the check and no code of the site runs with more rights than the site itself has.
+ */
+class SiteInspector
+{
+    private const string MARKER = '###wpo:';
+
+    public function inspect(Site $site): WordpressSite
+    {
+        $record = WordpressSite::query()->firstOrNew(['site_id' => $site->id]);
+        $record->server_id = $site->server_id;
+
+        try {
+            $output = $site->ssh()->exec($this->script($site), 'wordpress-overview-check', $site->id, timeout: 180);
+            $record->fill($this->parse($output, $site));
+        } catch (Throwable $exception) {
+            $record->fill(['status' => WordpressSite::FAILED, 'error' => mb_substr($exception->getMessage(), 0, 1000)]);
+        }
+
+        $record->checked_at = now();
+        $record->save();
+
+        return $record;
+    }
+
+    /**
+     * The shell script that collects everything in one SSH session.
+     */
+    public function script(Site $site): string
+    {
+        $directory = escapeshellarg($site->getWebDirectoryPath());
+        $php = preg_match('/^\d+\.\d+$/', (string) $site->php_version) === 1 ? "/usr/bin/php{$site->php_version}" : '';
+        $pharUrl = escapeshellarg((string) config('wordpress-overview.wp_cli_url'));
+        $marker = self::MARKER;
+
+        return <<<BASH
+        cd {$directory} 2>/dev/null || { echo "{$marker}missing"; exit 0; }
+        if [ ! -f wp-config.php ] && [ ! -f ../wp-config.php ]; then echo "{$marker}not_wordpress"; exit 0; fi
+
+        WP=\$(command -v wp || true)
+        if [ -z "\$WP" ]; then
+            WP="\$HOME/.vito-wordpress-overview/wp-cli.phar"
+            if [ ! -s "\$WP" ]; then
+                mkdir -p "\$HOME/.vito-wordpress-overview"
+                curl -fsSL -o "\$WP" {$pharUrl} || { echo "{$marker}no_wp_cli"; exit 0; }
+            fi
+        fi
+
+        PHP_BIN="{$php}"; [ -x "\$PHP_BIN" ] || PHP_BIN=\$(command -v php)
+        wpo() { "\$PHP_BIN" "\$WP" --skip-plugins --skip-themes --no-color "\$@" 2>/dev/null; }
+
+        echo "{$marker}core_version"; wpo core version
+        echo "{$marker}core_updates"; wpo core check-update --format=json
+        echo "{$marker}plugins"; wpo plugin list --fields=name,title,status,version,update,update_version,auto_update --format=json
+        echo "{$marker}themes"; wpo theme list --fields=name,title,status,version,update,update_version,auto_update --format=json
+        echo "{$marker}url"; wpo option get siteurl
+        echo "{$marker}php"; "\$PHP_BIN" -r 'echo PHP_VERSION;'
+        echo
+        echo "{$marker}end"
+        BASH;
+    }
+
+    /**
+     * Turn the output of the script into the attributes of the overview record.
+     *
+     * @return array<string, mixed>
+     */
+    public function parse(string $output, Site $site): array
+    {
+        $sections = $this->sections($output);
+
+        $none = ['wp_version' => null, 'core_update_version' => null, 'core_update_type' => null, 'plugins' => null, 'themes' => null, 'plugin_updates' => 0, 'theme_updates' => 0, 'error' => null];
+
+        foreach (['missing' => 'The directory of the site does not exist on the server.', 'no_wp_cli' => 'WP-CLI is not installed and could not be downloaded.'] as $flag => $message) {
+            if (array_key_exists($flag, $sections)) {
+                return [...$none, 'status' => WordpressSite::FAILED, 'error' => $message];
+            }
+        }
+
+        if (array_key_exists('not_wordpress', $sections)) {
+            return [...$none, 'status' => WordpressSite::NOT_WORDPRESS];
+        }
+
+        $version = trim($sections['core_version'] ?? '');
+
+        if (! array_key_exists('end', $sections) || preg_match('/^\d+(\.\d+)+/', $version) !== 1) {
+            return [...$none, 'status' => WordpressSite::FAILED, 'error' => 'WP-CLI did not report a WordPress version. Is the installation complete and its database reachable?'];
+        }
+
+        $plugins = $this->json($sections['plugins'] ?? '');
+        $themes = $this->json($sections['themes'] ?? '');
+        $coreUpdate = $this->newestCoreUpdate($this->json($sections['core_updates'] ?? ''));
+        $outdated = static fn (array $items): int => count(array_filter($items, fn (array $item): bool => ($item['update'] ?? '') === 'available'));
+
+        return [
+            'status' => WordpressSite::CHECKED,
+            'wp_version' => $version,
+            'core_update_version' => $coreUpdate['version'] ?? null,
+            'core_update_type' => $coreUpdate['update_type'] ?? null,
+            'php_version' => trim($sections['php'] ?? '') ?: ($site->php_version ?: null),
+            'site_url' => trim($sections['url'] ?? '') ?: $site->getUrl(),
+            'plugins' => $plugins,
+            'themes' => $themes,
+            'plugin_updates' => $outdated($plugins),
+            'theme_updates' => $outdated($themes),
+            'error' => null,
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function sections(string $output): array
+    {
+        $sections = [];
+        $current = null;
+
+        // WP-CLI ends its JSON without a line break, so a marker can follow on the same line.
+        $output = str_replace(self::MARKER, "\n".self::MARKER, $output);
+
+        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+            if (str_starts_with($line, self::MARKER)) {
+                $current = substr($line, strlen(self::MARKER));
+                $sections[$current] = '';
+            } elseif ($current !== null) {
+                $sections[$current] .= $line."\n";
+            }
+        }
+
+        return $sections;
+    }
+
+    /**
+     * WP-CLI may print notices around its JSON, so the first line that is JSON is taken.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function json(string $section): array
+    {
+        foreach (preg_split('/\R/', $section) ?: [] as $line) {
+            $line = trim($line);
+
+            if ($line !== '' && ($line[0] === '[' || $line[0] === '{')) {
+                $decoded = json_decode($line, true);
+
+                return is_array($decoded) ? array_values(array_filter($decoded, 'is_array')) : [];
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $updates
+     * @return array<string, mixed>|null
+     */
+    private function newestCoreUpdate(array $updates): ?array
+    {
+        usort($updates, fn (array $a, array $b): int => version_compare((string) ($b['version'] ?? '0'), (string) ($a['version'] ?? '0')));
+
+        return $updates[0] ?? null;
+    }
+}

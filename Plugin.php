@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Vito\Plugins\Wrklst\VitoWordpressOverview;
+
+use App\Plugins\AbstractPlugin;
+use App\Plugins\RegisterCommand;
+use App\Plugins\RegisterServerFeature;
+use App\Plugins\RegisterServerFeatureAction;
+use App\Plugins\RegisterSiteFeature;
+use App\Plugins\RegisterSiteFeatureAction;
+use App\Plugins\RegisterViews;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Controllers\OverviewController;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\ServerFeatures\OpenOverview as OpenOverviewForServer;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\SiteFeatures\CheckNow;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\SiteFeatures\OpenOverview as OpenOverviewForSite;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Route;
+
+class Plugin extends AbstractPlugin
+{
+    public const string VIEW_NAMESPACE = 'vito-wordpress-overview';
+
+    public const string FEATURE = 'wordpress-overview';
+
+    /**
+     * The site types that can hold a WordPress installation. Whether one does is found out on the server.
+     *
+     * @var list<string>
+     */
+    public const array SITE_TYPES = ['wordpress', 'php-blank', 'php'];
+
+    protected string $name = 'WordPress Overview';
+
+    protected string $description = 'See across all servers which WordPress sites have outdated core, plugins or themes.';
+
+    public function boot(): void
+    {
+        config(['wordpress-overview' => array_replace(require __DIR__.'/config.php', config('wordpress-overview', []))]);
+
+        RegisterViews::make(self::VIEW_NAMESPACE)->path(__DIR__.'/resources/views')->register();
+        RegisterCommand::make(CheckCommand::class)->register();
+
+        $this->registerRoutes();
+        $this->registerFeatures();
+        $this->registerSchedule();
+    }
+
+    public function install(): void
+    {
+        app(SchemaManager::class)->ensureInstalled();
+    }
+
+    public function enable(): void
+    {
+        app(SchemaManager::class)->ensureInstalled();
+    }
+
+    public function uninstall(): void
+    {
+        app(SchemaManager::class)->uninstall();
+    }
+
+    private function registerRoutes(): void
+    {
+        Route::middleware(['web', 'auth', 'has-project'])
+            ->prefix('wordpress-overview')
+            ->name('wordpress-overview.')
+            ->group(function (): void {
+                Route::get('/', [OverviewController::class, 'index'])->name('index');
+                Route::post('/check', [OverviewController::class, 'checkAll'])->name('check-all');
+                Route::post('/sites/{site}/check', [OverviewController::class, 'check'])->name('check');
+            });
+
+        Route::getRoutes()->refreshNameLookups();
+        Route::getRoutes()->refreshActionLookups();
+    }
+
+    private function registerFeatures(): void
+    {
+        RegisterServerFeature::make(self::FEATURE)
+            ->label('WordPress Overview')
+            ->description('See which WordPress sites have outdated core, plugins or themes')
+            ->register();
+
+        RegisterServerFeatureAction::make(self::FEATURE, 'open')
+            ->label('Open overview')
+            ->handler(OpenOverviewForServer::class)
+            ->register();
+
+        foreach (self::SITE_TYPES as $type) {
+            RegisterSiteFeature::make($type, self::FEATURE)
+                ->label('WordPress Overview')
+                ->description('Core, plugin and theme versions of this site, if it runs WordPress')
+                ->register();
+
+            RegisterSiteFeatureAction::make($type, self::FEATURE, 'check')
+                ->label('Check now')
+                ->handler(CheckNow::class)
+                ->register();
+
+            RegisterSiteFeatureAction::make($type, self::FEATURE, 'open')
+                ->label('Open overview')
+                ->handler(OpenOverviewForSite::class)
+                ->register();
+        }
+    }
+
+    /**
+     * Check every site once a day, so the overview is current without anyone asking for it.
+     */
+    private function registerSchedule(): void
+    {
+        $register = static function (Schedule $schedule): void {
+            $schedule->command('wordpress-overview:check')
+                ->dailyAt((string) config('wordpress-overview.daily_check_at'))
+                ->withoutOverlapping();
+        };
+
+        app()->resolved(Schedule::class) ? $register(app(Schedule::class)) : app()->afterResolving(Schedule::class, $register);
+    }
+}
