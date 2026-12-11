@@ -84,4 +84,4 @@ jobs:
         run: |
           php artisan config:cache
           php artisan route:cache
-          php artisan tinker --execute '(new App\\Vito\\Plugins\\Wrklst\\VitoWordpressOverview\\Plugin)->boot(); foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\\Models\\Server))->form()?->toArray(); } foreach (config("site.types.php-blank.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\\Models\\Site))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok
+          php artisan tinker --execute '(new App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin)->boot(); foreach (config("server.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\Models\Server))->form()?->toArray(); } foreach (config("site.types.php-blank.features.wordpress-overview.actions") as $action) { (new $action["handler"](new App\Models\Site))->form()?->toArray(); } echo "forms-ok";' | grep -q forms-ok
