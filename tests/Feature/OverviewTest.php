@@ -259,3 +259,17 @@ test('all sites are checked every hour', function (): void {
 
     expect($event)->not->toBeNull()->and($event->expression)->toBe('7 */1 * * *');
 });
+
+test('the overview is one list across servers that names the server of every site and puts outdated sites first', function (): void {
+    wordpressRecord($this->site, ['plugins' => [], 'plugin_updates' => 0]);
+    $other = Server::factory()->create(['user_id' => $this->user->id, 'project_id' => $this->server->project_id, 'name' => 'second-server']);
+    $outdated = Site::factory()->create(['server_id' => $other->id, 'type' => 'wordpress', 'domain' => 'zebra.example']);
+    wordpressRecord($outdated);
+
+    $this->get(Urls::index())
+        ->assertOk()
+        ->assertSee('second-server')
+        ->assertSee($this->server->name)
+        ->assertSee('on 2 servers')
+        ->assertSeeInOrder(['zebra.example', 'shop.example']);
+});

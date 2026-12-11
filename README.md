@@ -8,7 +8,8 @@ without logging in to every site.
 
 ## What it does
 
-- Lists every WordPress site of all projects you are a member of, grouped by project and server.
+- Lists every WordPress site of all projects you are a member of in one list, with the server and project of each;
+  sites with updates waiting come first.
 - Shows for each site the WordPress version and a waiting core update, the PHP version, and how many plugins and
   themes have updates. Open a site to see which plugins and themes, with the installed and the new version.
 - Filters: all sites, sites with updates waiting, sites that are up to date, sites that could not be checked.

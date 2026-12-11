@@ -48,13 +48,15 @@
         .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
         .site { border-top: 1px solid var(--border); }
         .site:first-child { border-top: 0; }
-        .row { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(4, minmax(90px, 1fr)) minmax(120px, 1.2fr) auto; gap: 12px; align-items: center; padding: 10px 14px; }
+        .row { display: grid; grid-template-columns: minmax(170px, 2fr) minmax(130px, 1.3fr) repeat(4, minmax(80px, 1fr)) minmax(110px, 1.1fr) 64px; gap: 12px; align-items: center; padding: 10px 14px; }
         .cols { font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--row); }
         summary { list-style: none; cursor: pointer; }
         summary::-webkit-details-marker { display: none; }
         summary:hover { background: var(--row); }
         .domain { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .num { font-variant-numeric: tabular-nums; }
+        .server { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .server .muted { display: block; font-size: 12px; }
         .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
         .warn { background: var(--warn-bg); color: var(--warn-text); }
         .ok { background: var(--ok-bg); color: var(--ok-text); }
@@ -81,7 +83,7 @@
         <div>
             <h1>WordPress Overview</h1>
             <p class="muted" style="margin-top:4px">
-                Core, plugin and theme versions of the WordPress sites on all your servers.
+                All WordPress installations across your servers and projects, with their core, plugin and theme versions.
                 @if ($lastCheck) Last check {{ $lastCheck->diffForHumans() }}. @endif
             </p>
         </div>
@@ -99,7 +101,7 @@
     @endif
 
     <div class="stats">
-        <div class="stat"><b>{{ $counts['wordpress'] }}</b><span class="muted">WordPress sites</span></div>
+        <div class="stat"><b>{{ $counts['wordpress'] }}</b><span class="muted">WordPress {{ Str::plural('site', $counts['wordpress']) }} on {{ $serverCount }} {{ Str::plural('server', $serverCount) }}</span></div>
         <div class="stat"><b>{{ $counts['outdated'] }}</b><span class="muted">with updates waiting</span></div>
         <div class="stat"><b>{{ $counts['core'] }}</b><span class="muted">core updates</span></div>
         <div class="stat"><b>{{ $counts['plugins'] }}</b><span class="muted">plugin updates</span></div>
@@ -116,11 +118,10 @@
         <p class="muted" style="margin-top:12px">{{ $counts['unchecked'] }} {{ Str::plural('site', $counts['unchecked']) }} not checked yet. Use "Check all now", or wait for the next hourly check.</p>
     @endif
 
-    @forelse ($groups as $name => $rows)
-        <h2>{{ $name }}</h2>
-        <div class="card">
+    @if ($rows->isNotEmpty())
+        <div class="card" style="margin-top:16px">
             <div class="row cols" aria-hidden="true">
-                <span>Site</span><span>WordPress</span><span>PHP</span><span>Plugins</span><span>Themes</span><span>Checked</span><span></span>
+                <span>Site</span><span>Server</span><span>WordPress</span><span>PHP</span><span>Plugins</span><span>Themes</span><span>Checked</span><span></span>
             </div>
             @foreach ($rows as $row)
                 @php
@@ -135,12 +136,17 @@
                         <span class="domain">
                             {{ $site->domain }}
                             <span class="only-narrow">
+                                {{ $site->server->name }} ·
                                 @if ($record?->isWordpress())
                                     WordPress {{ $record->wp_version }} · {{ $record->plugin_updates }} plugin, {{ $record->theme_updates }} theme updates
                                 @else
                                     {{ $record === null ? 'Not checked yet' : str_replace('_', ' ', $record->status) }}
                                 @endif
                             </span>
+                        </span>
+                        <span class="cell server" title="Project {{ $site->server->project->name }}">
+                            {{ $site->server->name }}
+                            <span class="muted">{{ $site->server->project->name }}</span>
                         </span>
                         @if ($record?->isWordpress())
                             <span class="cell num">
@@ -217,14 +223,14 @@
                 </details>
             @endforeach
         </div>
-    @empty
+    @else
         <div class="card empty" style="margin-top:20px">
             <p style="font-weight:600">{{ $filter === 'all' ? 'No sites that could run WordPress' : 'No sites match this filter' }}</p>
             <p class="muted" style="margin-top:4px">
                 {{ $filter === 'all' ? 'Sites of the types WordPress, PHP and PHP Blank on ready servers are listed here.' : 'Choose another filter above.' }}
             </p>
         </div>
-    @endforelse
+    @endif
 
     @if ($counts['other'] > 0 && $filter === 'all')
         <p class="muted" style="margin-top:16px">{{ $counts['other'] }} {{ Str::plural('site', $counts['other']) }} of these types {{ $counts['other'] === 1 ? 'does' : 'do' }} not run WordPress and {{ $counts['other'] === 1 ? 'is' : 'are' }} hidden.</p>

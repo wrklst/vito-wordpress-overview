@@ -23,7 +23,7 @@ class OverviewController extends Controller
         $sites = $this->accessibleSites($request)->with(['server.project'])->orderBy('domain')->get();
         $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
 
-        $rows = $sites->map(fn (Site $site): array => ['site' => $site, 'record' => $records->get($site->id)]);
+        $rows = $sites->map(fn (Site $site): array => $this->row($site, $records->get($site->id)));
         $wordpress = $rows->filter(fn (array $row): bool => (bool) $row['record']?->isWordpress());
 
         $filter = in_array($request->query('show'), ['outdated', 'current', 'problems'], true) ? $request->query('show') : 'all';
@@ -36,7 +36,9 @@ class OverviewController extends Controller
         };
 
         return view()->file(dirname(__DIR__, 2).'/resources/views/overview.blade.php', [
-            'groups' => $visible->groupBy(fn (array $row): string => $row['site']->server->project->name.' / '.$row['site']->server->name)->sortKeys(),
+            // One list of all installations: those with updates waiting first, then by domain.
+            'rows' => $visible->sortBy(fn (array $row): array => [$this->hasUpdatesWaiting($row) ? 0 : 1, $row['site']->domain])->values(),
+            'serverCount' => $wordpress->pluck('site.server_id')->unique()->count(),
             'filter' => $filter,
             'counts' => [
                 'wordpress' => $wordpress->count(),
@@ -70,6 +72,24 @@ class OverviewController extends Controller
         InspectSiteJob::start($this->accessibleSites($request)->findOrFail($site));
 
         return redirect()->to(Urls::index($request->only('show')));
+    }
+
+    /**
+     * A site together with what the last check found; a site that was never checked has no record.
+     *
+     * @return array{site: Site, record: ?WordpressSite}
+     */
+    private function row(Site $site, ?WordpressSite $record): array
+    {
+        return ['site' => $site, 'record' => $record];
+    }
+
+    /**
+     * @param  array{site: Site, record: ?WordpressSite}  $row
+     */
+    private function hasUpdatesWaiting(array $row): bool
+    {
+        return $row['record'] !== null && $row['record']->isOutdated();
     }
 
     /**

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- The overview is one list of all WordPress installations with the server and project of each, sites with updates
+  waiting first, instead of one block per server.
+
 ## 0.2.1
 
 - The status is shown in the description line of the feature, on the Features page of a server or site, without
