@@ -96,6 +96,19 @@ class Urls
         return url('/'.self::PREFIX.'/assets/'.substr(md5((string) @filemtime($path).$file), 0, 10).'/'.$file);
     }
 
+    /**
+     * The page of a site in Vito.
+     */
+    public static function site(int $serverId, int $siteId): string
+    {
+        return url("/servers/{$serverId}/sites/{$siteId}");
+    }
+
+    public static function server(int $serverId): string
+    {
+        return url("/servers/{$serverId}");
+    }
+
     public static function servers(): string
     {
         return url('/servers');

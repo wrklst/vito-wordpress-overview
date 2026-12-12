@@ -28,8 +28,9 @@ Checks only read. Nothing on a site changes until someone installs an update fro
 ## Installing updates
 
 Open a site in the overview to update a single plugin or theme, all of them, WordPress itself, or everything on that
-site. **Update all sites** installs everything that is waiting on every site; a site can be left out of it with
-"Leave out of Update all sites" and is then only updated on its own.
+site. **Update all sites** installs everything that is waiting on every site. The column **Bulk updates** of the
+list switches a site between "Included" and "Manual only"; a site that is manual only is left alone by "Update all
+sites" and only updated on its own.
 
 - Updates run with WP-CLI as the user of the site, with plugins and themes loaded, as in the WordPress dashboard:
   commercial plugins announce their updates only then. A site that does not start that way is updated without them.

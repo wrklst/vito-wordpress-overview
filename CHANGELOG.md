@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Whether "Update all sites" updates a site is shown and switched in the list itself, in the column "Bulk updates"
+  ("Included" or "Manual only"). Before, the switch was only at the bottom of an opened site.
+- Every site links to its page in Vito: the arrow next to its name, and "Open the site in Vito" in its detail.
+
 ## 0.4.0
 
 - Waiting updates can be installed from the overview: a single plugin or theme, all plugins or themes of a site,

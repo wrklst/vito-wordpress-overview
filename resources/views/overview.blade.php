@@ -74,7 +74,7 @@
         .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
         .site { border-top: 1px solid var(--border); }
         .site:first-child { border-top: 0; }
-        .row { display: grid; grid-template-columns: minmax(170px, 2fr) minmax(130px, 1.3fr) repeat(4, minmax(80px, 1fr)) minmax(110px, 1.1fr) 64px; gap: 12px; align-items: center; padding: 10px 14px; }
+        .row { display: grid; grid-template-columns: minmax(160px, 2fr) minmax(120px, 1.2fr) repeat(4, minmax(72px, 1fr)) minmax(96px, 1fr) 112px 64px; gap: 12px; align-items: center; padding: 10px 14px; }
         .cols { font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--row); }
         summary { list-style: none; cursor: pointer; }
         summary::-webkit-details-marker { display: none; }
@@ -103,6 +103,13 @@
         .domain .badge { margin-left: 6px; vertical-align: 1px; }
         .log pre { margin: 4px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--row); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
         .btn[disabled] { opacity: .5; cursor: default; }
+        .domain { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+        .domain .only-narrow { flex-basis: 100%; }
+        .domain .name { min-width: 0; }
+        .jump { flex: none; text-decoration: none; color: var(--muted); padding: 0 4px; border-radius: 4px; }
+        .jump:hover, .jump:focus-visible { color: var(--text); background: var(--row); }
+        .toggle.on { color: var(--ok-text); background: var(--ok-bg); border-color: transparent; }
+        .toggle.off { color: var(--warn-text); background: var(--warn-bg); border-color: transparent; }
         .empty { padding: 40px 20px; text-align: center; }
         .only-narrow { display: none; }
         @media (max-width: 860px) {
@@ -166,7 +173,7 @@
     @if ($rows->isNotEmpty())
         <div class="card" style="margin-top:16px">
             <div class="row cols" aria-hidden="true">
-                <span>Site</span><span>Server</span><span>WordPress</span><span>PHP</span><span>Plugins</span><span>Themes</span><span>Checked</span><span></span>
+                <span>Site</span><span>Server</span><span>WordPress</span><span>PHP</span><span>Plugins</span><span>Themes</span><span>Checked</span><span title="Whether &quot;Update all sites&quot; updates the site">Bulk updates</span><span></span>
             </div>
             @foreach ($rows as $row)
                 @php
@@ -183,7 +190,8 @@
                     <summary class="row">
                         <span class="domain">
                             <span class="name">{{ $site->domain }}</span>
-                            @if ($record?->bulk_excluded) <span class="badge info" title="Left out of &quot;Update all sites&quot;">manual</span> @endif
+                            {{-- Inside Vito's layout the page runs in a frame; the link has to leave it. --}}
+                            <a class="jump" href="{{ Urls::site($site->server_id, $site->id) }}" target="_top" title="Open {{ $site->domain }} in Vito" aria-label="Open {{ $site->domain }} in Vito">↗</a>
                             <span class="only-narrow">
                                 {{ $site->server->name }} ·
                                 @if ($record?->isWordpress())
@@ -228,6 +236,22 @@
                                 {{ $record->checked_at->diffForHumans(short: true) }}
                                 @if ($record->isStale()) <span class="badge warn">old</span> @endif
                             @else – @endif
+                        </span>
+                        <span class="cell">
+                            {{-- Visible in the list, not only in the detail: which sites "Update all sites" leaves alone. --}}
+                            @if ($record?->isWordpress() && $row['canUpdate'])
+                                <form method="POST" action="{{ Urls::bulk($site->id, $back) }}">
+                                    @csrf
+                                    <input type="hidden" name="exclude" value="{{ $record->bulk_excluded ? 0 : 1 }}">
+                                    <button class="btn btn-small toggle {{ $record->bulk_excluded ? 'off' : 'on' }}" type="submit" aria-pressed="{{ $record->bulk_excluded ? 'false' : 'true' }}"
+                                            title="{{ $record->bulk_excluded ? 'Only updated on its own. Click to include it in "Update all sites" again.' : 'Updated by "Update all sites". Click to update this site only by hand.' }}"
+                                            aria-label="{{ $site->domain }}: {{ $record->bulk_excluded ? 'manual updates only, include in bulk updates' : 'included in bulk updates, switch to manual only' }}">
+                                        {{ $record->bulk_excluded ? 'Manual only' : 'Included' }}
+                                    </button>
+                                </form>
+                            @elseif ($record?->isWordpress())
+                                <span class="muted">{{ $record->bulk_excluded ? 'Manual only' : 'Included' }}</span>
+                            @endif
                         </span>
                         <span>
                             <form method="POST" action="{{ Urls::check($site->id, $back) }}">
@@ -295,6 +319,7 @@
                                 @endif
                                 <h3 style="margin-top:14px">Site</h3>
                                 <p><a href="{{ $record->site_url }}" rel="noopener noreferrer" target="_blank">{{ $record->site_url }}</a></p>
+                                <p><a href="{{ Urls::site($site->server_id, $site->id) }}" target="_top">Open the site in Vito</a> · <a href="{{ Urls::server($site->server_id) }}" target="_top">server {{ $site->server->name }}</a></p>
                                 <p class="muted">{{ count($record->plugins ?? []) }} plugins, {{ collect($record->plugins ?? [])->where('auto_update', 'on')->count() }} of them update automatically.</p>
                             </div>
                             @if ($row['canUpdate'])

@@ -426,7 +426,7 @@ test('updating takes write access to the project, reading does not', function ()
     $member->update(['current_project_id' => $this->server->project_id]);
     $this->actingAs($member);
 
-    $this->get(Urls::index())->assertOk()->assertSee('shop.example')->assertDontSee('Update everything')->assertDontSee('Update all sites');
+    $this->get(Urls::index())->assertOk()->assertSee('shop.example')->assertDontSee('Update everything')->assertDontSee('Update all sites (')->assertDontSee('aria-pressed', false);
     $this->post(Urls::update($this->site->id), ['what' => 'all'])->assertForbidden();
     $this->post(Urls::bulk($this->site->id), ['exclude' => 1])->assertForbidden();
     $this->post(Urls::updateAll())->assertRedirect();
@@ -446,7 +446,7 @@ test('update all sites updates every outdated site except those left out of it',
 
     $this->post(Urls::bulk($manual->id), ['exclude' => 1])->assertRedirect(Urls::index());
 
-    $this->get(Urls::index())->assertOk()->assertSee('Update all sites (1)')->assertSee('>manual<', false)->assertSee('Include in "Update all sites"');
+    $this->get(Urls::index())->assertOk()->assertSee('Update all sites (1)')->assertSee('Bulk updates')->assertSee('Manual only')->assertSee('Included')->assertSee('Include in "Update all sites"');
 
     $this->post(Urls::updateAll())->assertRedirect(Urls::index());
 
@@ -535,4 +535,16 @@ test('a table of an earlier version gets the columns for updates', function (): 
     $this->get(Urls::index())->assertOk();
 
     expect(Schema::hasColumns(SchemaManager::TABLE, ['update_status', 'bulk_excluded']))->toBeTrue();
+});
+
+test('every site links to its page in vito, also out of the frame inside vito', function (): void {
+    wordpressRecord($this->site);
+
+    foreach ([[], ['embed' => 1]] as $mode) {
+        $this->get(Urls::index($mode))->assertOk()
+            ->assertSee('href="'.Urls::site($this->server->id, $this->site->id).'" target="_top"', false)
+            ->assertSee('Open the site in Vito');
+    }
+
+    expect(Urls::site(3, 4))->toEndWith('/servers/3/sites/4');
 });
