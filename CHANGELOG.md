@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- A site that was never checked is no longer listed until the next hourly check as if it ran WordPress. It is
+  checked as soon as the overview is opened and only appears when it turned out to run WordPress.
+
 ## 0.4.1
 
 - Whether "Update all sites" updates a site is shown and switched in the list itself, in the column "Bulk updates"

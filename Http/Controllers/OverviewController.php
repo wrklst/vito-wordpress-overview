@@ -28,8 +28,19 @@ class OverviewController extends Controller
         $sites = $this->accessibleSites($request)->with(['server.project'])->orderBy('domain')->get();
         $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
 
+        // A site nobody looked at yet is looked at now, so it is not listed here for an hour as if it were WordPress.
+        $new = $sites->reject(fn (Site $site): bool => $records->has($site->id));
+
+        if ($new->isNotEmpty()) {
+            $new->each(fn (Site $site) => InspectSiteJob::start($site));
+            $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
+        }
+
         $rows = $sites->map(fn (Site $site): array => $this->row($request, $site, $records->get($site->id)));
         $wordpress = $rows->filter(fn (array $row): bool => (bool) $row['record']?->isWordpress());
+        // Whether such a site is WordPress is not known before its first check is through.
+        $unknown = fn (array $row): bool => $row['record'] === null
+            || ($row['record']->wp_version === null && in_array($row['record']->status, [WordpressSite::PENDING, WordpressSite::CHECKING], true));
 
         $filter = in_array($request->query('show'), ['outdated', 'current', 'problems'], true) ? $request->query('show') : 'all';
 
@@ -37,7 +48,7 @@ class OverviewController extends Controller
             'outdated' => $wordpress->filter(fn (array $row): bool => $row['record']->isOutdated()),
             'current' => $wordpress->reject(fn (array $row): bool => $row['record']->isOutdated()),
             'problems' => $rows->filter(fn (array $row): bool => $row['record']?->status === WordpressSite::FAILED),
-            default => $rows->reject(fn (array $row): bool => $row['record']?->status === WordpressSite::NOT_WORDPRESS),
+            default => $rows->reject(fn (array $row): bool => $row['record']?->status === WordpressSite::NOT_WORDPRESS || $unknown($row)),
         };
 
         return view()->file(dirname(__DIR__, 2).'/resources/views/overview.blade.php', [
@@ -52,7 +63,7 @@ class OverviewController extends Controller
                 'plugins' => $wordpress->sum(fn (array $row): int => $row['record']->plugin_updates),
                 'themes' => $wordpress->sum(fn (array $row): int => $row['record']->theme_updates),
                 'problems' => $rows->filter(fn (array $row): bool => $row['record']?->status === WordpressSite::FAILED)->count(),
-                'unchecked' => $rows->filter(fn (array $row): bool => $row['record'] === null)->count(),
+                'unchecked' => $rows->filter($unknown)->count(),
                 'other' => $rows->filter(fn (array $row): bool => $row['record']?->status === WordpressSite::NOT_WORDPRESS)->count(),
             ],
             'embed' => $request->boolean('embed'),

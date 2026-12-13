@@ -167,7 +167,7 @@
     </nav>
 
     @if ($counts['unchecked'] > 0)
-        <p class="muted" style="margin-top:12px">{{ $counts['unchecked'] }} {{ Str::plural('site', $counts['unchecked']) }} not checked yet. Use "Check all now", or wait for the next hourly check.</p>
+        <p class="muted" style="margin-top:12px">{{ $counts['unchecked'] }} new {{ Str::plural('site', $counts['unchecked']) }} {{ $counts['unchecked'] === 1 ? 'is' : 'are' }} being checked for the first time. {{ $counts['unchecked'] === 1 ? 'It appears' : 'Those that run WordPress appear' }} here when that is done; other sites are never listed.</p>
     @endif
 
     @if ($rows->isNotEmpty())

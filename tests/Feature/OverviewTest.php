@@ -101,7 +101,7 @@ test('sites of projects the user is not a member of are not shown and cannot be 
     $this->get(Urls::index())->assertOk()->assertDontSee('foreign.example');
     $this->post(Urls::check($foreign->id))->assertNotFound();
 
-    Queue::assertNothingPushed();
+    Queue::assertNotPushed(InspectSiteJob::class, fn (InspectSiteJob $job): bool => $job->siteId === $foreign->id);
 });
 
 test('guests cannot open the overview', function (): void {
@@ -547,4 +547,24 @@ test('every site links to its page in vito, also out of the frame inside vito', 
     }
 
     expect(Urls::site(3, 4))->toEndWith('/servers/3/sites/4');
+});
+
+test('a site that was never checked is checked when the overview is opened, and not listed before it is known to run wordpress', function (): void {
+    Queue::fake();
+
+    $this->get(Urls::index())
+        ->assertOk()
+        ->assertDontSee('shop.example')
+        ->assertSee('1 new site is being checked for the first time');
+
+    Queue::assertPushed(InspectSiteJob::class, fn (InspectSiteJob $job): bool => $job->siteId === $this->site->id);
+    expect(WordpressSite::query()->where('site_id', $this->site->id)->value('status'))->toBe(WordpressSite::CHECKING);
+
+    // Opening the page again does not queue it a second time.
+    $this->get(Urls::index())->assertOk()->assertDontSee('shop.example');
+    Queue::assertPushed(InspectSiteJob::class, 1);
+
+    // A WordPress site that is being checked again stays in the list.
+    WordpressSite::query()->where('site_id', $this->site->id)->update(['wp_version' => '6.8.1']);
+    $this->get(Urls::index())->assertOk()->assertSee('shop.example');
 });
