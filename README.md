@@ -109,6 +109,27 @@ The overview shows the sites of all projects the signed-in user is a member of, 
 versions. Sites of other projects are neither shown nor can they be checked. Installing updates takes the role owner or
 admin in the project of the site.
 
+## Security
+
+- **Who may do what.** Reading versions takes membership of the project a site belongs to. Installing updates and
+  the switch for "Update all sites" take what Vito asks for changing the site. Forms carry Vito's CSRF token.
+- **As whom it runs.** Every command runs over SSH as the user of the site, never as root and never with sudo. The
+  checks run WP-CLI without loading plugins and themes; `wp-config.php` is still read, as WordPress itself reads
+  it. Updates load plugins and themes, as the dashboard does.
+- **What goes into a command.** The directory and the PHP version of the site as Vito has them, quoted, and names
+  of plugins and themes that the last check found waiting: letters, digits, `.`, `_` and `-`, starting with a
+  letter or digit, so a name can never be read as an option by WP-CLI.
+- **What a site tells is not trusted.** Names, versions and the address a site gives for itself come from the
+  site, and whoever runs the site decides what they say. They are shown as text. The address only becomes a link
+  when it is an `http` or `https` address; a `javascript:` address would run in Vito with the rights of whoever
+  clicks it.
+- **WP-CLI.** Where a server has none, it is downloaded once per site user, over HTTPS, into a directory only that
+  user can read, and only kept when it matches the SHA-512 checksum published next to it. The checksum comes from
+  the same place as the file: it catches a download that was cut off or damaged, not a publisher that was taken
+  over. Install WP-CLI on the server yourself if you want to decide which one runs.
+- **Backups before updates** are database dumps in `~/.vito-wordpress-overview/backups` of the site user, readable
+  by that user only.
+
 ## Limitations
 
 - An update is not rolled back automatically when it breaks a site.

@@ -71,6 +71,18 @@ class SiteInspector
     }
 
     /**
+     * The address WordPress gives for itself becomes a link in the overview, and whoever runs the site decides what
+     * it says. Only an address of the web is taken: "javascript:…" as a link would run in Vito, with the rights
+     * of whoever clicks it.
+     */
+    public static function webAddress(?string $url): ?string
+    {
+        $url = trim((string) $url);
+
+        return strlen($url) <= 2000 && preg_match('#\Ahttps?://[^\s<>"\'`\\\\]+\z#i', $url) === 1 ? $url : null;
+    }
+
+    /**
      * The start of every script: go to the site, make sure it is WordPress, and find WP-CLI and the PHP of the site.
      */
     public function locateWpCli(Site $site): string
@@ -78,6 +90,7 @@ class SiteInspector
         $directory = escapeshellarg($site->getWebDirectoryPath());
         $php = preg_match('/^\d+\.\d+$/', (string) $site->php_version) === 1 ? "/usr/bin/php{$site->php_version}" : '';
         $pharUrl = escapeshellarg((string) config('wordpress-overview.wp_cli_url'));
+        $sumUrl = escapeshellarg(config('wordpress-overview.wp_cli_url').'.sha512');
         $marker = self::MARKER;
 
         return <<<BASH
@@ -88,8 +101,15 @@ class SiteInspector
         if [ -z "\$WP" ]; then
             WP="\$HOME/.vito-wordpress-overview/wp-cli.phar"
             if [ ! -s "\$WP" ]; then
-                mkdir -p "\$HOME/.vito-wordpress-overview"
-                curl -fsSL -o "\$WP" {$pharUrl} || { echo "{$marker}no_wp_cli"; exit 0; }
+                # Fetched once, into a directory of the site user alone, and only kept when it is the file its
+                # publisher lists the checksum of: a download that was cut off or changed on the way is not run.
+                mkdir -p "\$HOME/.vito-wordpress-overview" && chmod 700 "\$HOME/.vito-wordpress-overview"
+                rm -f "\$WP.part"
+                curl -fsSL --proto '=https' --tlsv1.2 -o "\$WP.part" {$pharUrl} || { rm -f "\$WP.part"; echo "{$marker}no_wp_cli"; exit 0; }
+                WANT=\$(curl -fsSL --proto '=https' --tlsv1.2 {$sumUrl} 2>/dev/null | tr -d '[:space:]' | cut -c1-128)
+                HAVE=\$( (sha512sum "\$WP.part" 2>/dev/null || shasum -a 512 "\$WP.part") | cut -d' ' -f1)
+                if [ \${#WANT} -ne 128 ] || [ "\$WANT" != "\$HAVE" ]; then rm -f "\$WP.part"; echo "{$marker}no_wp_cli"; exit 0; fi
+                chmod 600 "\$WP.part" && mv "\$WP.part" "\$WP"
             fi
         fi
 
@@ -135,7 +155,7 @@ class SiteInspector
             'core_update_version' => $coreUpdate['version'] ?? null,
             'core_update_type' => $coreUpdate['update_type'] ?? null,
             'php_version' => trim($sections['php'] ?? '') ?: ($site->php_version ?: null),
-            'site_url' => trim($sections['url'] ?? '') ?: $site->getUrl(),
+            'site_url' => self::webAddress(trim($sections['url'] ?? '')) ?? $site->getUrl(),
             'plugins' => $plugins,
             'themes' => $themes,
             'plugin_updates' => $outdated($plugins),

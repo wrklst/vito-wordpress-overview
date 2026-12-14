@@ -32,7 +32,8 @@ class SiteUpdater
     {
         $names = fn (string $kind): array => array_values(array_filter(
             array_map(fn (array $item): string => (string) ($item['name'] ?? ''), $record->outdated($kind)),
-            fn (string $item): bool => preg_match('/^[A-Za-z0-9._-]+$/', $item) === 1,
+            // A name that starts with a dash would be read as an option by WP-CLI.
+            fn (string $item): bool => preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]*\z/', $item) === 1,
         ));
 
         $only = fn (array $waiting): array => array_values(array_intersect($waiting, [(string) $name]));

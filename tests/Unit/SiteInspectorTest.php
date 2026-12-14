@@ -3,6 +3,7 @@
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector\SiteInspector;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Updater\SiteUpdater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -74,4 +75,40 @@ test('the script runs wp-cli read-only, without loading plugins or themes, in th
         ->toContain('/usr/bin/php8.4')
         ->not->toContain(' update ')
         ->not->toContain('sudo');
+});
+
+test('the address a site gives for itself only becomes a link when it is an address of the web', function (string $url, bool $taken): void {
+    $attributes = (new SiteInspector)->parse(wpoOutput(['core_version' => '6.8.1', 'core_updates' => '[]', 'plugins' => '[]', 'themes' => '[]', 'url' => $url, 'php' => '8.4.1']), $this->site);
+
+    // Whoever runs the site decides what WordPress says here; in Vito it is shown to those who run the servers.
+    expect($attributes['site_url'] === $url)->toBe($taken)
+        ->and(SiteInspector::webAddress($attributes['site_url']))->not->toBeNull();
+})->with([
+    ['https://shop.example/blog', true],
+    ['http://shop.example', true],
+    ['javascript:fetch(`/api/servers`)', false],
+    ['JaVaScRiPt:alert(1)', false],
+    ['data:text/html,<script>alert(1)</script>', false],
+    ['https://shop.example/"onmouseover="alert(1)', false],
+    ["https://shop.example\njavascript:alert(1)", false],
+]);
+
+test('wp-cli that has to be fetched is only kept when it matches the checksum its publisher lists', function (): void {
+    $script = (new SiteInspector)->script($this->site);
+
+    expect($script)->toContain("wp-cli.phar.sha512'")
+        ->toContain('if [ ${#WANT} -ne 128 ] || [ "$WANT" != "$HAVE" ]; then rm -f "$WP.part"')
+        ->toContain("--proto '=https'")
+        ->toContain('chmod 700 "$HOME/.vito-wordpress-overview"');
+});
+
+test('a plugin or theme whose name starts with a dash is never handed to wp-cli, which would read it as an option', function (): void {
+    $record = new WordpressSite(['plugins' => [
+        ['name' => '--skip-plugins', 'update' => 'available', 'update_version' => '2'],
+        ['name' => '-x', 'update' => 'available', 'update_version' => '2'],
+        ['name' => 'woo-commerce.2', 'update' => 'available', 'update_version' => '2'],
+        ['name' => 'a;reboot', 'update' => 'available', 'update_version' => '2'],
+    ], 'themes' => []]);
+
+    expect((new SiteUpdater(new SiteInspector))->plan($record, 'plugins')['plugins'])->toBe(['woo-commerce.2']);
 });

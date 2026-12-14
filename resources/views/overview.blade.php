@@ -318,7 +318,7 @@
                                     </ul>
                                 @endif
                                 <h3 style="margin-top:14px">Site</h3>
-                                <p><a href="{{ $record->site_url }}" rel="noopener noreferrer" target="_blank">{{ $record->site_url }}</a></p>
+                                @if (\App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector\SiteInspector::webAddress($record->site_url))<p><a href="{{ $record->site_url }}" rel="noopener noreferrer" target="_blank">{{ $record->site_url }}</a></p>@endif
                                 <p><a href="{{ Urls::site($site->server_id, $site->id) }}" target="_top">Open the site in Vito</a> · <a href="{{ Urls::server($site->server_id) }}" target="_top">server {{ $site->server->name }}</a></p>
                                 <p class="muted">{{ count($record->plugins ?? []) }} plugins, {{ collect($record->plugins ?? [])->where('auto_update', 'on')->count() }} of them update automatically.</p>
                             </div>

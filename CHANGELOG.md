@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.3
+
+Hardening after a review of the plugin's security.
+
+- The address a site gives for itself is only shown as a link when it is an `http` or `https` address. Whoever runs
+  a site could have set it to a `javascript:` address, which would have run in Vito when clicked.
+- WP-CLI that has to be downloaded is checked against the SHA-512 checksum its publisher lists, fetched over HTTPS
+  only, and kept in a directory only the site user can read.
+- A plugin or theme whose name starts with a dash is never handed to WP-CLI, which would read it as an option.
+- README: a section on security.
+
 ## 0.4.2
 
 - A site that was never checked is no longer listed until the next hourly check as if it ran WordPress. It is
