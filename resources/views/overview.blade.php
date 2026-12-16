@@ -81,7 +81,7 @@
         summary:hover { background: var(--row); }
         .domain { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .num { font-variant-numeric: tabular-nums; }
-        .server { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .server { overflow-wrap: anywhere; }
         .server .muted { display: block; font-size: 12px; }
         .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
         .warn { background: var(--warn-bg); color: var(--warn-text); }
@@ -189,7 +189,7 @@
                 <details class="site" @if ($failedUpdate) open @endif>
                     <summary class="row">
                         <span class="domain">
-                            <span class="name">{{ $site->domain }}</span>
+                            <span class="name" title="{{ $site->domain }}">{{ $site->domain }}</span>
                             {{-- Inside Vito's layout the page runs in a frame; the link has to leave it. --}}
                             <a class="jump" href="{{ Urls::site($site->server_id, $site->id) }}" target="_top" title="Open {{ $site->domain }} in Vito" aria-label="Open {{ $site->domain }} in Vito">↗</a>
                             <span class="only-narrow">
@@ -201,7 +201,7 @@
                                 @endif
                             </span>
                         </span>
-                        <span class="cell server" title="Project {{ $site->server->project->name }}">
+                        <span class="cell server" title="{{ $site->server->name }} (project {{ $site->server->project->name }})">
                             {{ $site->server->name }}
                             <span class="muted">{{ $site->server->project->name }}</span>
                         </span>

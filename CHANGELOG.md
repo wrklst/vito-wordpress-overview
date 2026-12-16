@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4
+
+- The name of the server is no longer cut off in the list: names often differ only at their end. Hovering it tells the
+  server and its project, hovering a long domain the whole domain.
+
 ## 0.4.3
 
 Hardening after a review of the plugin's security.

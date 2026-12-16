@@ -60,10 +60,13 @@ function wordpressRecord(Site $site, array $attributes = []): WordpressSite
 }
 
 test('the overview lists wordpress sites with their waiting updates', function (): void {
+    $this->server->update(['name' => 'wordpress-production-arm-3']);
     wordpressRecord($this->site, ['core_update_version' => '6.9', 'core_update_type' => 'major']);
 
     $this->get(Urls::index())
         ->assertOk()
+        // Servers can differ in the last letter only: the whole name has to be there, also on hover.
+        ->assertSee('title="wordpress-production-arm-3 (project ', false)
         ->assertSee('shop.example')
         ->assertSee('6.8.1')
         ->assertSee('→ 6.9')
