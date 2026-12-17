@@ -12,8 +12,10 @@ use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Middleware\InjectNavigation;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Images\ImageCheck;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector\SiteInspector;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\RepairImagesJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\UpdateSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Plugin;
@@ -570,4 +572,69 @@ test('a site that was never checked is checked when the overview is opened, and 
     // A WordPress site that is being checked again stays in the list.
     WordpressSite::query()->where('site_id', $this->site->id)->update(['wp_version' => '6.8.1']);
     $this->get(Urls::index())->assertOk()->assertSee('shop.example');
+});
+
+test('article images without all the sizes of the theme are found, shown and repaired', function (): void {
+    $images = '{"checked":120,"count":2,"images":[{"id":41407,"missing":["lg","1536x1536"],"post":40860},{"id":41888,"missing":["all"],"post":41928},{"id":"x"}]}';
+    $ssh = SSH::fake("###wpo:core_version\n6.9\n###wpo:core_updates\n[]\n###wpo:plugins\n[]\n###wpo:themes\n[]\n###wpo:url\nhttps://shop.example\n###wpo:php\n8.5.1\n###wpo:images\nlibpng warning: iCCP\n{$images}\n###wpo:end\n");
+
+    app(SiteInspector::class)->inspect($this->site);
+    $record = WordpressSite::query()->firstOrFail();
+
+    // The check loads the theme, which registers the sizes, but no plugin.
+    $ssh->assertExecutedContains('"$PHP_BIN" "$WP" --skip-plugins --no-color eval "$(echo ');
+    expect($record->brokenImages())->toBe(2)->and(array_column($record->images['images'], 'id'))->toBe([41407, 41888]);
+
+    $this->get(Urls::index())->assertOk()->assertSee('2 images incomplete')->assertSee('2 of 120 images used as article images')
+        ->assertSee('Image #41407 · article #40860')->assertSee('lg, 1536x1536')->assertSee(Urls::images($this->site->id));
+
+    Queue::fake();
+    $this->post(Urls::images($this->site->id))->assertRedirect()->assertSessionHas('wordpress-overview.status');
+    Queue::assertPushed(RepairImagesJob::class, fn (RepairImagesJob $job): bool => $job->ids === [41407, 41888]);
+    expect($record->refresh()->isUpdating())->toBeTrue();
+
+    // Not twice at the same time.
+    $this->post(Urls::images($this->site->id));
+    Queue::assertPushed(RepairImagesJob::class, 1);
+
+    // A check whose theme could not be loaded leaves what was known.
+    SSH::fake("###wpo:core_version\n6.9\n###wpo:core_updates\n[]\n###wpo:plugins\n[]\n###wpo:themes\n[]\n###wpo:url\nhttps://shop.example\n###wpo:php\n8.5.1\n###wpo:images\n\n###wpo:end\n");
+    app(SiteInspector::class)->inspect($this->site);
+    expect(WordpressSite::query()->first()->brokenImages())->toBe(2);
+});
+
+test('the repair makes the missing sizes of the listed images and checks the site again', function (): void {
+    wordpressRecord($this->site, ['images' => ['checked' => 3, 'count' => 1, 'images' => [['id' => 41407, 'missing' => ['lg'], 'post' => 40860]]]]);
+    $ssh = SSH::fake("41407: 7 sizes\n\n###wpo:end\n");
+
+    (new RepairImagesJob($this->site->id, [41407]))->handle(app(SiteInspector::class));
+
+    $code = (string) collect($ssh->getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'eval'));
+    preg_match('/echo ([A-Za-z0-9+\/=]+) \| base64 -d/', $code, $match);
+    expect(base64_decode($match[1]))->toContain('foreach ([41407] as $id)')->toContain('wp_update_image_subsizes($id)')
+        ->and(WordpressSite::query()->first())->update_status->toBe(WordpressSite::UPDATE_DONE)->update_log->toContain('41407: 7 sizes');
+});
+
+test('repairing images takes write access to the project', function (): void {
+    Queue::fake();
+    wordpressRecord($this->site, ['images' => ['checked' => 3, 'count' => 1, 'images' => [['id' => 5, 'missing' => ['lg'], 'post' => 6]]]]);
+
+    $member = User::factory()->create();
+    $this->server->project->users()->create(['user_id' => $member->id, 'role' => UserRole::USER]);
+    $member->update(['current_project_id' => $this->server->project_id]);
+    $this->actingAs($member);
+
+    $this->get(Urls::index())->assertOk()->assertSee('1 image incomplete')->assertDontSee('Repair images');
+    $this->post(Urls::images($this->site->id))->assertForbidden();
+    Queue::assertNothingPushed();
+});
+
+test('the code that runs inside wordpress is valid php', function (): void {
+    foreach ([ImageCheck::checkCode(), ImageCheck::repairCode([1, 2])] as $code) {
+        $file = tempnam(sys_get_temp_dir(), 'wpo');
+        file_put_contents($file, "<?php\n".$code);
+        exec('php -l '.escapeshellarg($file).' 2>&1', $output, $status);
+        unlink($file);
+        expect($status)->toBe(0, implode("\n", $output));
+    }
 });

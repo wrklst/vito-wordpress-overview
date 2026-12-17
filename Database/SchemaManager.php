@@ -54,7 +54,7 @@ class SchemaManager
      */
     private function addMissingColumns(): void
     {
-        $missing = array_diff(['update_status', 'update_log', 'update_started_at', 'update_finished_at', 'bulk_excluded'], Schema::getColumnListing(self::TABLE));
+        $missing = array_diff(['update_status', 'update_log', 'update_started_at', 'update_finished_at', 'bulk_excluded', 'images', 'images_checked_at'], Schema::getColumnListing(self::TABLE));
 
         if ($missing === []) {
             return;
@@ -68,6 +68,8 @@ class SchemaManager
                     'update_started_at' => $table->timestamp('update_started_at')->nullable(),
                     'update_finished_at' => $table->timestamp('update_finished_at')->nullable(),
                     'bulk_excluded' => $table->boolean('bulk_excluded')->default(false),
+                    'images' => $table->text('images')->nullable(),
+                    'images_checked_at' => $table->timestamp('images_checked_at')->nullable(),
                 };
             }
         });

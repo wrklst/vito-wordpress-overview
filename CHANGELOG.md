@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- **Article images without all their sizes** are found with every check: images used as article images that lack a
+  size the theme makes (such as `lg`). Their size was cut off while they were processed, or a translation plugin
+  copied them before their sizes existed. A page that shows such an image in that size fails, above all a front end
+  that reads the sizes from the API. The site shows "N images incomplete"; its detail lists them.
+- **Repair images** makes the missing sizes, as the media library would, with the theme loaded and without plugins.
+- The check loads the theme of the site (it registers the sizes) but no plugin. A site whose theme does not load
+  without its plugins keeps what was known.
+
 ## 0.4.4
 
 - The name of the server is no longer cut off in the list: names often differ only at their end. Hovering it tells the

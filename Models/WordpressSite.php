@@ -31,6 +31,8 @@ use Illuminate\Support\Carbon;
  * @property ?Carbon $update_started_at
  * @property ?Carbon $update_finished_at
  * @property bool $bulk_excluded
+ * @property ?array{checked: int, count: int, images: list<array{id: int, missing: list<string>, post: int}>} $images Article images whose sizes are incomplete.
+ * @property ?Carbon $images_checked_at
  * @property ?Site $site
  */
 class WordpressSite extends Model
@@ -66,6 +68,14 @@ class WordpressSite extends Model
     public function isWordpress(): bool
     {
         return $this->wp_version !== null && $this->status !== self::NOT_WORDPRESS;
+    }
+
+    /**
+     * How many article images lack a size the theme makes, as of the last check.
+     */
+    public function brokenImages(): int
+    {
+        return $this->isWordpress() ? (int) ($this->images['count'] ?? 0) : 0;
     }
 
     public function isOutdated(): bool
@@ -130,6 +140,8 @@ class WordpressSite extends Model
             'update_started_at' => 'datetime',
             'update_finished_at' => 'datetime',
             'bulk_excluded' => 'boolean',
+            'images' => 'array',
+            'images_checked_at' => 'datetime',
         ];
     }
 }

@@ -93,6 +93,8 @@
         .detail ul { margin: 0; padding: 0; list-style: none; }
         .detail li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px dashed var(--border); }
         .detail code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .detail .images { grid-column: 1 / -1; }
+        .detail .images form { margin-top: 10px; }
         .detail li form { flex: none; }
         .detail li .what { flex: 1 1 auto; min-width: 0; }
         .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -192,6 +194,9 @@
                             <span class="name" title="{{ $site->domain }}">{{ $site->domain }}</span>
                             {{-- Inside Vito's layout the page runs in a frame; the link has to leave it. --}}
                             <a class="jump" href="{{ Urls::site($site->server_id, $site->id) }}" target="_top" title="Open {{ $site->domain }} in Vito" aria-label="Open {{ $site->domain }} in Vito">↗</a>
+                            @if ($record?->brokenImages() > 0)
+                                <span class="badge warn" title="Article images without all the sizes the theme makes">{{ $record->brokenImages() }} {{ Str::plural('image', $record->brokenImages()) }} incomplete</span>
+                            @endif
                             <span class="only-narrow">
                                 {{ $site->server->name }} ·
                                 @if ($record?->isWordpress())
@@ -322,6 +327,23 @@
                                 <p><a href="{{ Urls::site($site->server_id, $site->id) }}" target="_top">Open the site in Vito</a> · <a href="{{ Urls::server($site->server_id) }}" target="_top">server {{ $site->server->name }}</a></p>
                                 <p class="muted">{{ count($record->plugins ?? []) }} plugins, {{ collect($record->plugins ?? [])->where('auto_update', 'on')->count() }} of them update automatically.</p>
                             </div>
+                            @if ($record->brokenImages() > 0)
+                                <div class="images">
+                                    <h3>Article images without all their sizes</h3>
+                                    <p class="muted">{{ $record->brokenImages() }} of {{ $record->images['checked'] ?? 0 }} images used as article images lack a size the theme makes. A page that shows one in that size may fail, above all a front end that reads the sizes from the API.</p>
+                                    <ul>
+                                        @foreach (array_slice($record->images['images'] ?? [], 0, 8) as $image)
+                                            <li><span class="what">Image #{{ $image['id'] }}@if ($image['post']) · article #{{ $image['post'] }}@endif</span><code>{{ implode(', ', array_slice($image['missing'], 0, 4)) }}</code></li>
+                                        @endforeach
+                                    </ul>
+                                    @if ($row['canUpdate'])
+                                        <form method="POST" action="{{ Urls::images($site->id, $back) }}">
+                                            @csrf
+                                            <button class="btn btn-small btn-primary" type="submit" @disabled($busy)>Repair images</button>
+                                        </form>
+                                    @endif
+                                </div>
+                            @endif
                             @if ($row['canUpdate'])
                                 <div class="tools">
                                     @if ($record->isOutdated())

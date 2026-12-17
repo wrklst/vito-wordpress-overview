@@ -27,6 +27,18 @@ without logging in to every site.
 
 Checks only read. Nothing on a site changes until someone installs an update from the overview.
 
+## Article images
+
+With every check the plugin looks at the images used as article images (featured images) and lists those that lack a
+size the theme makes, such as `lg`. Such an image comes from an upload whose processing was cut off, or from a copy a
+translation plugin made before the sizes existed. A page that shows it in that size fails, above all a front end that
+reads the sizes from the REST API: one image is enough to take a home page down when an editor puts it there.
+
+The site then shows **N images incomplete**; its detail lists the images, their articles and the missing sizes, and
+**Repair images** makes the missing sizes, as the media library would (`wp_update_image_subsizes`), for those who may
+change the site. The check and the repair run with the theme loaded, because the theme registers the sizes, and without
+plugins.
+
 ## Installing updates
 
 Open a site in the overview to update a single plugin or theme, all of them, WordPress itself, or everything on that

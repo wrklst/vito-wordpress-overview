@@ -7,6 +7,7 @@ use App\Models\Site;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\RepairImagesJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\UpdateSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Updater\SiteUpdater;
@@ -196,6 +197,21 @@ class OverviewController extends Controller
     private function canUpdate(Request $request, Site $site): bool
     {
         return (bool) $request->user()?->can('update', [$site, $site->server]);
+    }
+
+    /**
+     * Make the missing sizes of the article images the last check found.
+     */
+    public function images(Request $request, int $site): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $site = $this->updatableSite($request, $site);
+        $started = RepairImagesJob::start($site);
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')))->with('wordpress-overview.status', $started
+            ? "The images of {$site->domain} are being repaired. This page refreshes until that is done."
+            : "Nothing was started on {$site->domain}: it is busy, or the last check found no image to repair.");
     }
 
     private function updatableSite(Request $request, int $id): Site

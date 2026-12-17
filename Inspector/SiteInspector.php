@@ -5,6 +5,7 @@ namespace App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector;
 use App\Facades\Notifier;
 use App\Models\Site;
 use App\Notifications\GenericNotification;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Images\ImageCheck;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Urls;
 use Throwable;
@@ -54,6 +55,7 @@ class SiteInspector
     public function script(Site $site): string
     {
         $marker = self::MARKER;
+        $images = ImageCheck::run(ImageCheck::checkCode());
 
         return <<<BASH
         {$this->locateWpCli($site)}
@@ -65,6 +67,8 @@ class SiteInspector
         echo "{$marker}themes"; wpo theme list --fields=name,title,status,version,update,update_version,auto_update --format=json
         echo "{$marker}url"; wpo option get siteurl
         echo "{$marker}php"; "\$PHP_BIN" -r 'echo PHP_VERSION;'
+        echo
+        echo "{$marker}images"; {$images}
         echo
         echo "{$marker}end"
         BASH;
@@ -160,6 +164,8 @@ class SiteInspector
             'themes' => $themes,
             'plugin_updates' => $outdated($plugins),
             'theme_updates' => $outdated($themes),
+            // A theme that cannot be loaded without its plugins tells nothing about images; what was known stays.
+            ...(($images = ImageCheck::parse($sections['images'] ?? '')) === null ? [] : ['images' => $images, 'images_checked_at' => now()]),
             'error' => null,
         ];
     }
