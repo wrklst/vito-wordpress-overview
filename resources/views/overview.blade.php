@@ -147,6 +147,13 @@
                     <button class="btn btn-primary" type="submit">Update all sites ({{ $bulk }})</button>
                 </form>
             @endif
+            @if ($repairable > 0)
+                <form method="POST" action="{{ Urls::imagesAll($back) }}"
+                      onsubmit="return confirm('Make the missing image sizes on {{ $repairable }} {{ Str::plural('site', $repairable) }}?\n\nOnly files WordPress would have made itself are added; nothing is deleted.')">
+                    @csrf
+                    <button class="btn" type="submit">Repair images on all sites ({{ $repairable }})</button>
+                </form>
+            @endif
         </div>
     </div>
 

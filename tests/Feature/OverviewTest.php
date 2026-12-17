@@ -663,6 +663,26 @@ test('the check of the images is safe from vitos set -e and falls back to the pl
         ->toContain('wp_getimagesize($file)')->toContain('get_attached_file($id)');
 });
 
+test('the images of all sites are repaired with one button, leaving out busy sites and those without images to repair', function (): void {
+    Queue::fake();
+    $images = ['checked' => 30, 'count' => 4, 'images' => [['id' => 7, 'missing' => ['lg'], 'post' => 8]]];
+    wordpressRecord($this->site, ['images' => $images]);
+    $busy = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'busy.example', 'type' => 'wordpress']);
+    wordpressRecord($busy, ['images' => $images, 'update_status' => WordpressSite::UPDATING, 'update_started_at' => now()]);
+    $fine = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'fine.example', 'type' => 'wordpress']);
+    wordpressRecord($fine, ['images' => ['checked' => 30, 'count' => 0, 'images' => [], 'lost' => 2, 'lost_images' => []]]);
+
+    $this->get(Urls::index())->assertOk()->assertSee('Repair images on all sites (1)')->assertSee(Urls::imagesAll());
+
+    $this->post(Urls::imagesAll())->assertRedirect()->assertSessionHas('wordpress-overview.status', 'Repairing the images of 1 site. This page refreshes until that is done.');
+    Queue::assertPushed(RepairImagesJob::class, 1);
+    Queue::assertPushed(RepairImagesJob::class, fn (RepairImagesJob $job): bool => $job->siteId === $this->site->id && $job->ids === [7]);
+
+    // Now busy itself, nothing is left to start.
+    $this->post(Urls::imagesAll())->assertSessionHas('wordpress-overview.status', 'No site has images that can be repaired from here.');
+    $this->get(Urls::index())->assertDontSee('Repair images on all sites');
+});
+
 test('repairing images takes write access to the project', function (): void {
     Queue::fake();
     wordpressRecord($this->site, ['images' => ['checked' => 3, 'count' => 1, 'images' => [['id' => 5, 'missing' => ['lg'], 'post' => 6]]]]);
@@ -674,6 +694,7 @@ test('repairing images takes write access to the project', function (): void {
 
     $this->get(Urls::index())->assertOk()->assertSee('1 image incomplete')->assertDontSee('Repair images');
     $this->post(Urls::images($this->site->id))->assertForbidden();
+    $this->post(Urls::imagesAll())->assertSessionHas('wordpress-overview.status', 'No site has images that can be repaired from here.');
     Queue::assertNothingPushed();
 });
 

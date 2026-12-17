@@ -36,7 +36,8 @@ reads the sizes from the REST API: one image is enough to take a home page down 
 
 The site then shows **N images incomplete**; its detail lists the images, their articles and the missing sizes, and
 **Repair images** makes the missing sizes, as the media library would (`wp_update_image_subsizes`), for those who may
-change the site. It works through 50 images at a time and goes on with the next ones while a round makes progress. The
+change the site. It works through 50 images at a time and goes on with the next ones while a round makes progress.
+**Repair images on all sites** above the list does the same on every site with images to repair. The
 check and the repair run with the theme loaded, because the theme registers the sizes, and without plugins, unless the
 theme does not load without them (Sage needs Acorn).
 

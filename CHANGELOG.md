@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- **Repair images on all sites**: one button above the list starts the repair on every site with images to repair,
+  for those who may change them. Sites that are busy are left alone; nothing is deleted, only the sizes WordPress would
+  have made itself are added.
+
 ## 0.5.1
 
 Article images that stayed "incomplete" however often they were repaired.

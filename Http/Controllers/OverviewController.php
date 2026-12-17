@@ -71,6 +71,7 @@ class OverviewController extends Controller
             'checking' => $rows->contains(fn (array $row): bool => $row['record']?->status === WordpressSite::CHECKING),
             'updating' => $rows->contains(fn (array $row): bool => (bool) $row['record']?->isUpdating()),
             'bulk' => $rows->filter(fn (array $row): bool => $this->inBulk($row))->count(),
+            'repairable' => $rows->filter(fn (array $row): bool => $this->hasRepairableImages($row))->count(),
             'lastCheck' => $records->max('checked_at'),
         ]);
     }
@@ -212,6 +213,38 @@ class OverviewController extends Controller
         return redirect()->to(Urls::index($request->only('show', 'embed')))->with('wordpress-overview.status', $started
             ? "The images of {$site->domain} are being repaired. This page refreshes until that is done."
             : "Nothing was started on {$site->domain}: it is busy, or the last check found no image to repair.");
+    }
+
+    /**
+     * Make the missing sizes of the article images on every site the user may change where the last check found some.
+     * Unlike updates this leaves no site out: it only adds files WordPress would have made itself.
+     */
+    public function imagesAll(Request $request): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $sites = $this->accessibleSites($request)->with(['server.project'])->get();
+        $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
+
+        $started = $sites
+            ->filter(fn (Site $site): bool => $this->hasRepairableImages($this->row($request, $site, $records->get($site->id))))
+            ->filter(fn (Site $site): bool => RepairImagesJob::start($site))
+            ->count();
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')))->with(
+            'wordpress-overview.status',
+            $started === 0 ? 'No site has images that can be repaired from here.' : "Repairing the images of {$started} ".Str::plural('site', $started).'. This page refreshes until that is done.',
+        );
+    }
+
+    /**
+     * Whether "Repair images on all sites" would repair this one.
+     *
+     * @param  array{site: Site, record: ?WordpressSite, canUpdate: bool}  $row
+     */
+    private function hasRepairableImages(array $row): bool
+    {
+        return $row['canUpdate'] && $row['record'] !== null && $row['record']->brokenImages() > 0 && ! $row['record']->isUpdating();
     }
 
     private function updatableSite(Request $request, int $id): Site

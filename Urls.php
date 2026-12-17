@@ -81,6 +81,14 @@ class Urls
     }
 
     /**
+     * @param  array<string, mixed>  $query
+     */
+    public static function imagesAll(array $query = []): string
+    {
+        return self::withQuery(url('/'.self::PREFIX.'/images'), $query);
+    }
+
+    /**
      * The overview inside Vito's layout, where the navigation script is switched on; its own page otherwise.
      */
     public static function inVito(): string
