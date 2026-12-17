@@ -84,6 +84,8 @@ class Plugin extends AbstractPlugin
                 Route::post('/sites/{site}/bulk', [OverviewController::class, 'bulk'])->name('bulk');
                 Route::post('/sites/{site}/images', [OverviewController::class, 'images'])->name('images');
                 Route::post('/images', [OverviewController::class, 'imagesAll'])->name('images-all');
+                Route::post('/sites/{site}/lost-images', [OverviewController::class, 'lostImages'])->name('lost-images');
+                Route::post('/lost-images', [OverviewController::class, 'lostImagesAll'])->name('lost-images-all');
             });
 
         // The navigation script is also loaded on the sign-in page (see InjectNavigation), so it is served without

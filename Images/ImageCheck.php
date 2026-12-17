@@ -93,6 +93,35 @@ final class ImageCheck
     }
 
     /**
+     * PHP that deletes the given images whose file is gone from the media library, as the media library would, and
+     * prints one line each. The articles that showed one keep no article image (WordPress removes the reference).
+     *
+     * An image is only deleted when no file of it is on the server and its address answers 404 or 410: a plugin that
+     * keeps the files elsewhere (S3, a CDN) is not loaded here, so a file missing on the server alone proves nothing.
+     *
+     * @param  list<int>  $ids
+     */
+    public static function deleteCode(array $ids): string
+    {
+        $list = implode(',', array_map('intval', array_slice($ids, 0, self::LIMIT)));
+
+        return <<<PHP
+        foreach ([{$list}] as \$id) {
+            if (get_post_type(\$id) !== 'attachment') { echo "{\$id}: not an image of the media library, left alone\\n"; continue; }
+            foreach (array_filter([wp_get_original_image_path(\$id), get_attached_file(\$id)]) as \$file) {
+                if (file_exists(\$file)) { echo "{\$id}: its file is there, left alone\\n"; continue 2; }
+            }
+            \$url = (string) wp_get_attachment_url(\$id);
+            \$response = \$url === '' ? null : wp_remote_head(\$url, ['timeout' => 15, 'redirection' => 3]);
+            \$status = (\$response === null || is_wp_error(\$response)) ? 0 : (int) wp_remote_retrieve_response_code(\$response);
+            if (! in_array(\$status, [404, 410], true)) { echo "{\$id}: its address answers " . (\$status ?: 'nothing') . ", so the image may be kept elsewhere; left alone\\n"; continue; }
+            \$articles = get_posts(['post_type' => 'any', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids', 'meta_key' => '_thumbnail_id', 'meta_value' => \$id, 'suppress_filters' => true]);
+            echo wp_delete_attachment(\$id, true) ? "{\$id}: deleted; " . (\$articles === [] ? 'no article showed it' : 'articles without article image now: ' . implode(', ', \$articles)) . "\\n" : "{\$id}: WordPress did not delete it\\n";
+        }
+        PHP;
+    }
+
+    /**
      * Shell that runs a piece of PHP inside WordPress, after locateWpCli().
      */
     public static function run(string $code): string

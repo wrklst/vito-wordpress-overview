@@ -154,6 +154,13 @@
                     <button class="btn" type="submit">Repair images on all sites ({{ $repairable }})</button>
                 </form>
             @endif
+            @if ($lostSites > 0)
+                <form method="POST" action="{{ Urls::lostImagesAll($back) }}"
+                      onsubmit="return confirm('Delete the article images without file on {{ $lostSites }} {{ Str::plural('site', $lostSites) }} from their media libraries?\n\nThe articles that show one lose their article image. An image is only deleted when its file is gone and its address answers 404.')">
+                    @csrf
+                    <button class="btn" type="submit">Delete images without file on all sites ({{ $lostSites }})</button>
+                </form>
+            @endif
         </div>
     </div>
 
@@ -357,12 +364,19 @@
                             @if ($record->lostImages() > 0)
                                 <div class="images">
                                     <h3>Article images without their file</h3>
-                                    <p class="muted">{{ $record->lostImages() }} {{ Str::plural('image', $record->lostImages()) }} used as article {{ Str::plural('image', $record->lostImages()) }} {{ $record->lostImages() === 1 ? 'has' : 'have' }} no file on the server any more, so no size can be made of {{ $record->lostImages() === 1 ? 'it' : 'them' }}. Upload the image again, or choose another one for the article.</p>
+                                    <p class="muted">{{ $record->lostImages() }} {{ Str::plural('image', $record->lostImages()) }} used as article {{ Str::plural('image', $record->lostImages()) }} {{ $record->lostImages() === 1 ? 'has' : 'have' }} no file on the server any more, so no size can be made of {{ $record->lostImages() === 1 ? 'it' : 'them' }}. Upload the image again, or choose another one for the article; or delete {{ $record->lostImages() === 1 ? 'it' : 'them' }} from the media library, and the article shows none.</p>
                                     <ul>
                                         @foreach (array_slice($record->images['lost_images'] ?? [], 0, 8) as $image)
                                             <li><span class="what">Image #{{ $image['id'] }}@if ($image['post']) · article #{{ $image['post'] }}@endif</span></li>
                                         @endforeach
                                     </ul>
+                                    @if ($row['canUpdate'])
+                                        <form method="POST" action="{{ Urls::lostImages($site->id, $back) }}"
+                                              onsubmit="return confirm('Delete {{ $record->lostImages() }} {{ Str::plural('image', $record->lostImages()) }} without file from the media library of {{ $site->domain }}?\n\nThe articles that show one lose their article image. An image is only deleted when its file is gone and its address answers 404.')">
+                                            @csrf
+                                            <button class="btn btn-small" type="submit" @disabled($busy)>Delete images without file</button>
+                                        </form>
+                                    @endif
                                 </div>
                             @endif
                             @if ($row['canUpdate'])

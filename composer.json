@@ -2,7 +2,7 @@
     "$schema": "https://raw.githubusercontent.com/vitodeploy/plugins/main/schema/manifest.schema.json",
     "name": "wrklst/vito-wordpress-overview",
     "description": "See across all VitoDeploy servers which WordPress sites have outdated core, plugins or themes.",
-    "version": "0.5.2",
+    "version": "0.5.3",
     "type": "vito-plugin",
     "license": "AGPL-3.0-only",
     "keywords": [

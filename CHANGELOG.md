@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- **Delete images without file**: per site, and for all sites with one button above the list. An article image whose
+  file is gone is deleted from the media library, as the media library would; the articles that showed it then show no
+  article image, and the log names them. An image is only deleted when no file of it is on the server and its address
+  answers 404 or 410, so an image a plugin keeps elsewhere (S3, a CDN) is left alone.
+
 ## 0.5.2
 
 - **Repair images on all sites**: one button above the list starts the repair on every site with images to repair,

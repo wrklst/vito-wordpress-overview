@@ -44,7 +44,9 @@ theme does not load without them (Sage needs Acorn).
 What is not counted: the sizes `1536x1536` and `2048x2048`, which WordPress adds only to offer larger files in
 `srcset`, and a size larger than the image as it is now, also after it was cut in the media library. An image whose
 file is no longer on the server shows as **N images without file**: no repair brings it back, it has to be uploaded
-again or replaced in its article.
+again or replaced in its article, or deleted with **Delete images without file** (per site, or on all sites at
+once). That only deletes an image whose file is gone and whose address answers 404 or 410; its articles then show no
+article image.
 
 ## Installing updates
 

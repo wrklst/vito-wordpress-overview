@@ -14,6 +14,7 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Middleware\InjectNavigation;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Images\ImageCheck;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Inspector\SiteInspector;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\DeleteLostImagesJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\RepairImagesJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\UpdateSiteJob;
@@ -683,6 +684,39 @@ test('the images of all sites are repaired with one button, leaving out busy sit
     $this->get(Urls::index())->assertDontSee('Repair images on all sites');
 });
 
+test('images without file are deleted per site or on all sites, only when the file is gone and the address answers 404', function (): void {
+    Queue::fake();
+    $lost = ['checked' => 11, 'count' => 0, 'images' => [], 'lost' => 2, 'lost_images' => [['id' => 1564, 'post' => 5296], ['id' => 4926, 'post' => 365]]];
+    wordpressRecord($this->site, ['images' => $lost]);
+    $other = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'other.example', 'type' => 'wordpress']);
+    wordpressRecord($other, ['images' => $lost]);
+
+    $this->get(Urls::index())->assertOk()->assertSee('Delete images without file on all sites (2)')->assertSee(Urls::lostImages($this->site->id));
+
+    $this->post(Urls::lostImages($this->site->id))->assertSessionHas('wordpress-overview.status', 'The images without file of shop.example are being deleted. This page refreshes until that is done.');
+    Queue::assertPushed(DeleteLostImagesJob::class, fn (DeleteLostImagesJob $job): bool => $job->siteId === $this->site->id && $job->ids === [1564, 4926]);
+
+    // The site that is busy now is left out of the button for all sites.
+    $this->post(Urls::lostImagesAll())->assertSessionHas('wordpress-overview.status', 'Deleting the images without file on 1 site. This page refreshes until that is done.');
+    Queue::assertPushed(DeleteLostImagesJob::class, 2);
+    Queue::assertPushed(DeleteLostImagesJob::class, fn (DeleteLostImagesJob $job): bool => $job->siteId === $other->id);
+
+    $code = ImageCheck::deleteCode([1564, 4926]);
+    expect($code)->toContain('foreach ([1564,4926] as $id)')->toContain('wp_delete_attachment($id, true)')
+        ->toContain('if (file_exists($file))')->toContain('in_array($status, [404, 410], true)');
+});
+
+test('deleting images without file reports per image and checks the site again', function (): void {
+    wordpressRecord($this->site, ['update_status' => WordpressSite::UPDATING, 'update_started_at' => now(), 'images' => ['checked' => 11, 'count' => 0, 'images' => [], 'lost' => 1, 'lost_images' => [['id' => 1564, 'post' => 5296]]]]);
+    $ssh = SSH::fake("1564: deleted; articles without article image now: 5296\n\n###wpo:end\n");
+
+    (new DeleteLostImagesJob($this->site->id, [1564]))->handle(app(SiteInspector::class));
+
+    $ssh->assertExecutedContains('--skip-plugins --no-color eval');
+    expect(WordpressSite::query()->first())->update_status->toBe(WordpressSite::UPDATE_DONE)
+        ->update_log->toContain('1564: deleted; articles without article image now: 5296');
+});
+
 test('repairing images takes write access to the project', function (): void {
     Queue::fake();
     wordpressRecord($this->site, ['images' => ['checked' => 3, 'count' => 1, 'images' => [['id' => 5, 'missing' => ['lg'], 'post' => 6]]]]);
@@ -694,12 +728,14 @@ test('repairing images takes write access to the project', function (): void {
 
     $this->get(Urls::index())->assertOk()->assertSee('1 image incomplete')->assertDontSee('Repair images');
     $this->post(Urls::images($this->site->id))->assertForbidden();
+    $this->post(Urls::lostImages($this->site->id))->assertForbidden();
+    $this->post(Urls::lostImagesAll())->assertSessionHas('wordpress-overview.status', 'No site has images without file that can be deleted from here.');
     $this->post(Urls::imagesAll())->assertSessionHas('wordpress-overview.status', 'No site has images that can be repaired from here.');
     Queue::assertNothingPushed();
 });
 
 test('the code that runs inside wordpress is valid php', function (): void {
-    foreach ([ImageCheck::checkCode(), ImageCheck::repairCode([1, 2])] as $code) {
+    foreach ([ImageCheck::checkCode(), ImageCheck::repairCode([1, 2]), ImageCheck::deleteCode([1, 2])] as $code) {
         $file = tempnam(sys_get_temp_dir(), 'wpo');
         file_put_contents($file, "<?php\n".$code);
         exec('php -l '.escapeshellarg($file).' 2>&1', $output, $status);

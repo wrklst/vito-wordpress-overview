@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Site;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\DeleteLostImagesJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\InspectSiteJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\RepairImagesJob;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Jobs\UpdateSiteJob;
@@ -72,6 +73,7 @@ class OverviewController extends Controller
             'updating' => $rows->contains(fn (array $row): bool => (bool) $row['record']?->isUpdating()),
             'bulk' => $rows->filter(fn (array $row): bool => $this->inBulk($row))->count(),
             'repairable' => $rows->filter(fn (array $row): bool => $this->hasRepairableImages($row))->count(),
+            'lostSites' => $rows->filter(fn (array $row): bool => $this->hasLostImages($row))->count(),
             'lastCheck' => $records->max('checked_at'),
         ]);
     }
@@ -235,6 +237,50 @@ class OverviewController extends Controller
             'wordpress-overview.status',
             $started === 0 ? 'No site has images that can be repaired from here.' : "Repairing the images of {$started} ".Str::plural('site', $started).'. This page refreshes until that is done.',
         );
+    }
+
+    /**
+     * Delete the article images the last check found without their file from the media library of one site.
+     */
+    public function lostImages(Request $request, int $site): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $site = $this->updatableSite($request, $site);
+        $started = DeleteLostImagesJob::start($site);
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')))->with('wordpress-overview.status', $started
+            ? "The images without file of {$site->domain} are being deleted. This page refreshes until that is done."
+            : "Nothing was started on {$site->domain}: it is busy, or the last check found no image without file.");
+    }
+
+    /**
+     * The same on every site the user may change where the last check found such images.
+     */
+    public function lostImagesAll(Request $request): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $sites = $this->accessibleSites($request)->with(['server.project'])->get();
+        $records = WordpressSite::query()->whereIn('site_id', $sites->modelKeys())->get()->keyBy('site_id');
+
+        $started = $sites
+            ->filter(fn (Site $site): bool => $this->hasLostImages($this->row($request, $site, $records->get($site->id))))
+            ->filter(fn (Site $site): bool => DeleteLostImagesJob::start($site))
+            ->count();
+
+        return redirect()->to(Urls::index($request->only('show', 'embed')))->with(
+            'wordpress-overview.status',
+            $started === 0 ? 'No site has images without file that can be deleted from here.' : "Deleting the images without file on {$started} ".Str::plural('site', $started).'. This page refreshes until that is done.',
+        );
+    }
+
+    /**
+     * @param  array{site: Site, record: ?WordpressSite, canUpdate: bool}  $row
+     */
+    private function hasLostImages(array $row): bool
+    {
+        return $row['canUpdate'] && $row['record'] !== null && $row['record']->lostImages() > 0 && ! $row['record']->isUpdating();
     }
 
     /**

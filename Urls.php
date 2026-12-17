@@ -89,6 +89,22 @@ class Urls
     }
 
     /**
+     * @param  array<string, mixed>  $query
+     */
+    public static function lostImages(int $siteId, array $query = []): string
+    {
+        return self::withQuery(url('/'.self::PREFIX."/sites/{$siteId}/lost-images"), $query);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     */
+    public static function lostImagesAll(array $query = []): string
+    {
+        return self::withQuery(url('/'.self::PREFIX.'/lost-images'), $query);
+    }
+
+    /**
      * The overview inside Vito's layout, where the navigation script is switched on; its own page otherwise.
      */
     public static function inVito(): string
