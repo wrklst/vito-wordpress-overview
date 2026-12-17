@@ -3,6 +3,8 @@
 A [VitoDeploy](https://vitodeploy.com) plugin that shows, on one page, which WordPress sites across all your servers
 have updates waiting: WordPress core, plugins and themes.
 
+![WordPress Overview inside Vito: sites with waiting updates, one opened with its plugins and the update buttons](docs/screenshot.png)
+
 It is made for people who run many WordPress installations on Vito and want to keep track of what is outdated
 without logging in to every site.
 
@@ -152,6 +154,32 @@ Run it before every push. To have git do that for you:
 ```sh
 printf '#!/usr/bin/env bash\nexec "$(git rev-parse --show-toplevel)/bin/ci"\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
 ```
+
+<!-- wrklst-plugins:start -->
+## Feedback and contributing
+
+Found a bug, something that reads wrong, or a case the plugin does not know? Please
+[open an issue](https://github.com/wrklst/vito-wordpress-overview/issues/new). Say which version of the plugin and of Vito you run, and
+what you expected. Ideas and pull requests are just as welcome; for anything larger, an issue first saves both sides
+work. Before a pull request, run `bin/ci`.
+
+Security issues please not in a public issue: write to [tobias@wrklst.art](mailto:tobias@wrklst.art). The same
+address is there for anything else, too.
+
+## More plugins for Vito
+
+Made and used by [WrkLst](https://github.com/wrklst) for their own servers, all open source and installable from
+**Admin → Plugins** in Vito:
+
+| Plugin | What it does |
+| --- | --- |
+| [Dashboard](https://github.com/wrklst/vito-dashboard) | Everything that needs attention on one page: updates, restarts, sites and containers that are down, failed backups, new versions of Vito and its plugins. |
+| [Site Monitor](https://github.com/wrklst/vito-site-monitor) | Checks every site every few minutes, says when one is down and when it is back, and warns before certificates expire. |
+| [Backup Policies](https://github.com/wrklst/vito-backup-policies) | Nightly backups of whole sites, files and databases in one archive, kept as long as you set, with download and restore. |
+| **WordPress Overview** (this one) | All WordPress sites with waiting core, plugin and theme updates, and the updates installed from one place. |
+| [Docker Overview](https://github.com/wrklst/vito-docker-overview) | The Docker containers of all servers by compose project: what runs, what can be updated, restart and update with a safe routine. |
+| [SSH Access](https://github.com/wrklst/vito-ssh-access) | Who may log in where: keys of people given access to Linux users of servers, and taken away again, one by one. |
+<!-- wrklst-plugins:end -->
 
 ## License
 
