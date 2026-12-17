@@ -14,7 +14,8 @@ use Throwable;
  * Asks a site on its server whether it runs WordPress and which versions of core, plugins and themes it has.
  *
  * It only reads; updates are installed by SiteUpdater. WP-CLI runs as the user of the site with plugins and themes not loaded, so a broken plugin
- * cannot break the check and no code of the site runs with more rights than the site itself has.
+ * cannot break the check and no code of the site runs with more rights than the site itself has. Only the check of
+ * the images loads the theme, which registers the sizes, and the plugins as well when the theme needs them.
  */
 class SiteInspector
 {
@@ -59,6 +60,8 @@ class SiteInspector
 
         return <<<BASH
         {$this->locateWpCli($site)}
+        # Vito starts every command with "set -e": one question WP-CLI cannot answer must not end all the others.
+        set +e
         wpo() { "\$PHP_BIN" "\$WP" --skip-plugins --skip-themes --no-color "\$@" 2>/dev/null; }
 
         echo "{$marker}core_version"; wpo core version

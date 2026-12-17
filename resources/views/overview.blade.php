@@ -197,6 +197,9 @@
                             @if ($record?->brokenImages() > 0)
                                 <span class="badge warn" title="Article images without all the sizes the theme makes">{{ $record->brokenImages() }} {{ Str::plural('image', $record->brokenImages()) }} incomplete</span>
                             @endif
+                            @if ($record?->lostImages() > 0)
+                                <span class="badge warn" title="Article images whose file is no longer on the server">{{ $record->lostImages() }} {{ Str::plural('image', $record->lostImages()) }} without file</span>
+                            @endif
                             <span class="only-narrow">
                                 {{ $site->server->name }} ·
                                 @if ($record?->isWordpress())
@@ -342,6 +345,17 @@
                                             <button class="btn btn-small btn-primary" type="submit" @disabled($busy)>Repair images</button>
                                         </form>
                                     @endif
+                                </div>
+                            @endif
+                            @if ($record->lostImages() > 0)
+                                <div class="images">
+                                    <h3>Article images without their file</h3>
+                                    <p class="muted">{{ $record->lostImages() }} {{ Str::plural('image', $record->lostImages()) }} used as article {{ Str::plural('image', $record->lostImages()) }} {{ $record->lostImages() === 1 ? 'has' : 'have' }} no file on the server any more, so no size can be made of {{ $record->lostImages() === 1 ? 'it' : 'them' }}. Upload the image again, or choose another one for the article.</p>
+                                    <ul>
+                                        @foreach (array_slice($record->images['lost_images'] ?? [], 0, 8) as $image)
+                                            <li><span class="what">Image #{{ $image['id'] }}@if ($image['post']) · article #{{ $image['post'] }}@endif</span></li>
+                                        @endforeach
+                                    </ul>
                                 </div>
                             @endif
                             @if ($row['canUpdate'])

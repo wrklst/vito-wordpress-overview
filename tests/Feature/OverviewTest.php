@@ -615,6 +615,54 @@ test('the repair makes the missing sizes of the listed images and checks the sit
         ->and(WordpressSite::query()->first())->update_status->toBe(WordpressSite::UPDATE_DONE)->update_log->toContain('41407: 7 sizes');
 });
 
+test('the repair goes on with the next images while a round makes progress, and says what stays', function (): void {
+    Queue::fake();
+    wordpressRecord($this->site, ['update_status' => WordpressSite::UPDATING, 'update_started_at' => now(), 'images' => ['checked' => 90, 'count' => 60, 'images' => [['id' => 1, 'missing' => ['lg'], 'post' => 2]]]]);
+    $sections = "###wpo:core_version\n6.9\n###wpo:core_updates\n[]\n###wpo:plugins\n[]\n###wpo:themes\n[]\n###wpo:url\nhttps://shop.example\n###wpo:php\n8.5.1\n";
+
+    // The check after the round lists the ten that are left: they are the next round.
+    SSH::fake("1: 7 sizes\n{$sections}###wpo:images\n".'{"checked":90,"count":10,"images":[{"id":9,"missing":["lg"],"post":8}]}'."\n###wpo:end\n");
+    (new RepairImagesJob($this->site->id, [1]))->handle(app(SiteInspector::class));
+
+    Queue::assertPushed(RepairImagesJob::class, fn (RepairImagesJob $job): bool => $job->ids === [9] && $job->round === 2);
+    expect(WordpressSite::query()->first())->isUpdating()->toBeTrue()->update_log->toContain('1: 7 sizes');
+
+    // A round that changes nothing ends it, and the log says how many WordPress could not make.
+    SSH::fake("9: 4 sizes\n{$sections}###wpo:images\n".'{"checked":90,"count":10,"images":[{"id":9,"missing":["lg"],"post":8}]}'."\n###wpo:end\n");
+    (new RepairImagesJob($this->site->id, [9], 2))->handle(app(SiteInspector::class));
+
+    Queue::assertPushed(RepairImagesJob::class, 1);
+    expect(WordpressSite::query()->first())->update_status->toBe(WordpressSite::UPDATE_DONE)
+        ->update_log->toContain('1: 7 sizes')->toContain("Round 2:\n9: 4 sizes")->toContain('10 images stay incomplete');
+});
+
+test('article images whose file is gone are shown apart and not offered for repair', function (): void {
+    $images = '{"checked":11,"count":0,"images":[],"lost":3,"lost_images":[{"id":1564,"post":5296},{"id":1570,"post":5290},{"id":"x"}]}';
+    SSH::fake("###wpo:core_version\n6.9\n###wpo:core_updates\n[]\n###wpo:plugins\n[]\n###wpo:themes\n[]\n###wpo:url\nhttps://shop.example\n###wpo:php\n8.5.1\n###wpo:images\n{$images}\n###wpo:end\n");
+
+    app(SiteInspector::class)->inspect($this->site);
+    $record = WordpressSite::query()->firstOrFail();
+
+    expect($record->brokenImages())->toBe(0)->and($record->lostImages())->toBe(3)
+        ->and(array_column($record->images['lost_images'], 'id'))->toBe([1564, 1570]);
+    $this->get(Urls::index())->assertOk()->assertSee('3 images without file')->assertSee('Image #1564 · article #5296')
+        ->assertSee('Upload the image again')->assertDontSee('Repair images');
+});
+
+test('the check of the images is safe from vitos set -e and falls back to the plugins a theme needs', function (): void {
+    $ssh = SSH::fake("###wpo:core_version\n6.9\n###wpo:end\n");
+    app(SiteInspector::class)->inspect($this->site);
+
+    $script = (string) collect($ssh->getExecutedCommands())->first();
+    expect($script)->toContain("set +e\n")
+        ->and(ImageCheck::run('echo 1;'))->toContain('--skip-plugins --no-color eval')->toContain('|| "$PHP_BIN" "$WP" --no-color eval')->toEndWith('|| true; }');
+
+    // The sizes WordPress adds only for srcset are no reason to call an image incomplete; what is measured is the
+    // file pages show, not the measures in the metadata, which an image cut in the media library keeps.
+    expect(ImageCheck::checkCode())->toContain("'1536x1536'")->toContain("'2048x2048'")->toContain('array_diff_key(wp_get_registered_image_subsizes()')
+        ->toContain('wp_getimagesize($file)')->toContain('get_attached_file($id)');
+});
+
 test('repairing images takes write access to the project', function (): void {
     Queue::fake();
     wordpressRecord($this->site, ['images' => ['checked' => 3, 'count' => 1, 'images' => [['id' => 5, 'missing' => ['lg'], 'post' => 6]]]]);

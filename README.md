@@ -36,8 +36,14 @@ reads the sizes from the REST API: one image is enough to take a home page down 
 
 The site then shows **N images incomplete**; its detail lists the images, their articles and the missing sizes, and
 **Repair images** makes the missing sizes, as the media library would (`wp_update_image_subsizes`), for those who may
-change the site. The check and the repair run with the theme loaded, because the theme registers the sizes, and without
-plugins.
+change the site. It works through 50 images at a time and goes on with the next ones while a round makes progress. The
+check and the repair run with the theme loaded, because the theme registers the sizes, and without plugins, unless the
+theme does not load without them (Sage needs Acorn).
+
+What is not counted: the sizes `1536x1536` and `2048x2048`, which WordPress adds only to offer larger files in
+`srcset`, and a size larger than the image as it is now, also after it was cut in the media library. An image whose
+file is no longer on the server shows as **N images without file**: no repair brings it back, it has to be uploaded
+again or replaced in its article.
 
 ## Installing updates
 

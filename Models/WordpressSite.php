@@ -31,7 +31,7 @@ use Illuminate\Support\Carbon;
  * @property ?Carbon $update_started_at
  * @property ?Carbon $update_finished_at
  * @property bool $bulk_excluded
- * @property ?array{checked: int, count: int, images: list<array{id: int, missing: list<string>, post: int}>} $images Article images whose sizes are incomplete.
+ * @property ?array{checked: int, count: int, images: list<array{id: int, missing: list<string>, post: int}>, lost?: int, lost_images?: list<array{id: int, post: int}>} $images Article images whose sizes are incomplete, and those whose file is gone.
  * @property ?Carbon $images_checked_at
  * @property ?Site $site
  */
@@ -76,6 +76,15 @@ class WordpressSite extends Model
     public function brokenImages(): int
     {
         return $this->isWordpress() ? (int) ($this->images['count'] ?? 0) : 0;
+    }
+
+    /**
+     * How many article images have lost their file, as of the last check: no repair brings them back, a person has
+     * to put the image into the article again.
+     */
+    public function lostImages(): int
+    {
+        return $this->isWordpress() ? (int) ($this->images['lost'] ?? 0) : 0;
     }
 
     public function isOutdated(): bool

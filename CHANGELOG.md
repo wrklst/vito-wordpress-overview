@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.1
+
+Article images that stayed "incomplete" however often they were repaired.
+
+- **Repair images** works through all of them: a check lists 50, so one round repaired 50 and the rest stayed. Now the
+  next round takes the next 50 while a round makes progress, up to 1,000. What WordPress could not make is said at the
+  end of the log.
+- **No longer counted**: `1536x1536` and `2048x2048`, which WordPress adds only for `srcset` (a theme that asks for one
+  gets the whole image), and sizes larger than the image as it is now. An image cut in the media library keeps the
+  measures of its original in its metadata; it was asked for sizes it could never have.
+- **Images without file** are shown apart, as "N images without file": no repair helps, the image has to be uploaded
+  again or replaced in its article.
+- **Sites that could not be checked**: Vito runs every command with `set -e`, so an image check that failed ended the
+  whole check ("SSH command failed with an error"). It no longer does, and a theme that needs a plugin to load (Sage
+  needs Acorn) is checked with the plugins loaded.
+
 ## 0.5.0
 
 - **Article images without all their sizes** are found with every check: images used as article images that lack a

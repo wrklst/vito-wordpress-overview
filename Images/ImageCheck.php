@@ -14,37 +14,59 @@ namespace App\Vito\Plugins\Wrklst\VitoWordpressOverview\Images;
  */
 final class ImageCheck
 {
-    /** At most this many images are listed and repaired at a time. */
+    /** At most this many images are listed, and repaired in one round. */
     public const int LIMIT = 50;
 
     /**
-     * PHP that prints the incomplete article images as JSON: {"checked": n, "count": n, "images": [{id, missing, post}]}.
+     * Sizes WordPress itself adds only to offer larger files in srcset. A theme that asks for one it lacks gets the
+     * whole image instead, and front ends read the sizes of their theme, so their absence breaks nothing.
+     */
+    public const array OPTIONAL_SIZES = ['1536x1536', '2048x2048'];
+
+    /**
+     * PHP that prints the incomplete article images as JSON:
+     * {"checked": n, "count": n, "images": [{id, missing, post}], "lost": n, "lost_images": [{id, post}]}.
+     * "images" are those whose missing sizes can be made; "lost_images" those whose file is gone, which no repair
+     * can bring back.
      */
     public static function checkCode(): string
     {
         $limit = self::LIMIT;
+        $optional = var_export(self::OPTIONAL_SIZES, true);
 
         return <<<PHP
         global \$wpdb;
-        \$sizes = wp_get_registered_image_subsizes();
+        \$sizes = array_diff_key(wp_get_registered_image_subsizes(), array_flip({$optional}));
         \$used = \$wpdb->get_results("SELECT meta_value AS id, MIN(post_id) AS post FROM {\$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' AND meta_value > 0 GROUP BY meta_value");
-        \$found = []; \$checked = 0;
+        \$found = []; \$lost = []; \$checked = 0;
         foreach (\$used as \$row) {
             \$id = (int) \$row->id;
             \$type = (string) get_post_mime_type(\$id);
             if (get_post_type(\$id) !== 'attachment' || ! in_array(\$type, ['image/jpeg', 'image/png', 'image/webp', 'image/avif'], true)) continue;
             \$checked++;
             \$meta = wp_get_attachment_metadata(\$id);
-            if (! is_array(\$meta) || empty(\$meta['width']) || empty(\$meta['height'])) { \$found[] = ['id' => \$id, 'missing' => ['all'], 'post' => (int) \$row->post]; continue; }
+            \$sizesKnown = is_array(\$meta) && ! empty(\$meta['width']) && ! empty(\$meta['height']);
+            // The file the sizes are made from, and the file pages show. An image cut in the media library keeps the
+            // measures of its original in the metadata; what can be made depends on the file it is now.
+            \$original = wp_get_original_image_path(\$id); \$attached = get_attached_file(\$id);
+            \$file = (\$attached && file_exists(\$attached)) ? \$attached : ((\$original && file_exists(\$original)) ? \$original : null);
+            if (\$file === null) {
+                if (! \$sizesKnown || array_diff_key(\$sizes, \$meta['sizes'] ?? []) !== []) \$lost[] = ['id' => \$id, 'post' => (int) \$row->post];
+                continue;
+            }
+            if (! \$sizesKnown) { \$found[] = ['id' => \$id, 'missing' => ['all'], 'post' => (int) \$row->post]; continue; }
+            \$measured = wp_getimagesize(\$file);
+            [\$width, \$height] = \$measured ? [(int) \$measured[0], (int) \$measured[1]] : [(int) \$meta['width'], (int) \$meta['height']];
+            \$width = min(\$width, (int) \$meta['width']); \$height = min(\$height, (int) \$meta['height']);
             \$missing = [];
             foreach (\$sizes as \$name => \$size) {
                 if (isset(\$meta['sizes'][\$name])) continue;
                 // Only a size the image is large enough for: WordPress does not make one it would have to enlarge.
-                if (image_resize_dimensions((int) \$meta['width'], (int) \$meta['height'], (int) \$size['width'], (int) \$size['height'], (bool) \$size['crop'])) \$missing[] = \$name;
+                if (image_resize_dimensions(\$width, \$height, (int) \$size['width'], (int) \$size['height'], \$size['crop'])) \$missing[] = \$name;
             }
             if (\$missing !== []) \$found[] = ['id' => \$id, 'missing' => \$missing, 'post' => (int) \$row->post];
         }
-        echo wp_json_encode(['checked' => \$checked, 'count' => count(\$found), 'images' => array_slice(\$found, 0, {$limit})]);
+        echo wp_json_encode(['checked' => \$checked, 'count' => count(\$found), 'images' => array_slice(\$found, 0, {$limit}), 'lost' => count(\$lost), 'lost_images' => array_slice(\$lost, 0, {$limit})]);
         PHP;
     }
 
@@ -75,11 +97,15 @@ final class ImageCheck
      */
     public static function run(string $code): string
     {
-        return '"$PHP_BIN" "$WP" --skip-plugins --no-color eval "$(echo '.base64_encode($code).' | base64 -d)" 2>/dev/null';
+        $eval = 'eval "$(echo '.base64_encode($code).' | base64 -d)"';
+
+        // A theme built on a plugin (Sage needs Acorn) does not load without it: then once more with the plugins.
+        // Vito runs every command with "set -e", so a failure must not end the script either way.
+        return '{ "$PHP_BIN" "$WP" --skip-plugins --no-color '.$eval.' 2>/dev/null || "$PHP_BIN" "$WP" --no-color '.$eval.' 2>/dev/null || true; }';
     }
 
     /**
-     * @return array{checked: int, count: int, images: list<array{id: int, missing: list<string>, post: int}>}|null
+     * @return array{checked: int, count: int, images: list<array{id: int, missing: list<string>, post: int}>, lost: int, lost_images: list<array{id: int, post: int}>}|null
      */
     public static function parse(string $section): ?array
     {
@@ -99,7 +125,15 @@ final class ImageCheck
                     }
                 }
 
-                return ['checked' => (int) $data['checked'], 'count' => (int) $data['count'], 'images' => $images];
+                $lost = [];
+
+                foreach (array_slice(is_array($data['lost_images'] ?? null) ? $data['lost_images'] : [], 0, self::LIMIT) as $image) {
+                    if (is_array($image) && is_numeric($image['id'] ?? null)) {
+                        $lost[] = ['id' => (int) $image['id'], 'post' => (int) ($image['post'] ?? 0)];
+                    }
+                }
+
+                return ['checked' => (int) $data['checked'], 'count' => (int) $data['count'], 'images' => $images, 'lost' => (int) ($data['lost'] ?? 0), 'lost_images' => $lost];
             }
         }
 
