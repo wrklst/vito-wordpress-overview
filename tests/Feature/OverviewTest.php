@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\ServerLog;
 use App\Models\Site;
 use App\Models\User;
+use App\Plugins\RegisterNavigationItem;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Console\CheckCommand;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Http\Middleware\InjectNavigation;
@@ -300,6 +301,29 @@ test('vito pages load the navigation script, also the sign-in page', function ()
     auth()->logout();
 
     $this->get('/login')->assertOk()->assertSee(InjectNavigation::MARKER, false);
+});
+
+test('from vito 4.4 on the entry is in vito\'s own navigation, and the script only adds to it', function (): void {
+    $page = $this->get('/servers')->assertOk()->assertSee('data-page="/'.Urls::PREFIX.'"', false);
+
+    if (! Plugin::hasNativeNavigation()) {
+        $page->assertDontSee('data-native', false);
+
+        return;
+    }
+
+    $page->assertSee('data-native', false);
+    $item = RegisterNavigationItem::get()[Plugin::FEATURE];
+    expect($item)->toMatchArray(['label' => 'WordPress', 'url' => '/'.Urls::PREFIX, 'icon' => 'newspaper', 'order' => 160, 'location' => 'main']);
+
+    // Started again, it neither fails nor adds a second entry.
+    (new Plugin)->boot();
+    expect(array_keys(RegisterNavigationItem::get()))->toBe([Plugin::FEATURE]);
+
+    // Switched off, there is no entry.
+    config([RegisterNavigationItem::CONFIG_KEY => [], 'wordpress-overview.vito_navigation' => false]);
+    (new Plugin)->boot();
+    expect(RegisterNavigationItem::get())->toBe([]);
 });
 
 test('the navigation script is served and is the file of the plugin', function (): void {

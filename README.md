@@ -131,13 +131,16 @@ The hourly check is the command `php artisan wordpress-overview:check`; `--site=
 
 ## The entry in Vito's navigation
 
-Vito's interface is a compiled application and offers plugins no place in its navigation. The plugin therefore adds
-a small script ([`resources/assets/navigation.js`](resources/assets/navigation.js)) to the pages Vito sends. The
-script puts the entry after "Sites" and shows the overview in a frame in place of the page's content.
+From Vito 4.4 on, the entry is Vito's own: the plugin registers it (after "Sites") and it leads to
+`/wordpress-overview`. A small script ([`resources/assets/navigation.js`](resources/assets/navigation.js)), added to
+the pages Vito sends, puts the number of sites with updates on it and shows the overview in a frame in place of the
+page's content. If the script does not run, the entry still opens the overview on its own page.
 
-This depends on Vito's markup, which is not a public interface. If a Vito update changes it, the entry is missing
-until the plugin follows; Vito itself is not affected, and the overview stays reachable at `/wordpress-overview`. Set
-`vito_navigation` to `false` to leave Vito's pages untouched.
+Up to Vito 4.3 there is no place for plugins in the navigation, and the script adds the entry itself. That depends on
+Vito's markup, which is not a public interface: if it changes, the entry is missing until the plugin follows; Vito
+itself is not affected, and the overview stays reachable at `/wordpress-overview`.
+
+Set `vito_navigation` to `false` for no entry and no script.
 
 ## Who can see what
 
@@ -185,7 +188,7 @@ installs the plugin into it and runs what the GitHub workflow runs: code style, 
 check with cached routes and configuration, as Vito runs in production.
 
 ```sh
-bin/ci                  # against Vito 4.3.0
+bin/ci                  # against Vito 4.4.0
 VITO_REF=4.x bin/ci     # against the moving release branch
 ```
 

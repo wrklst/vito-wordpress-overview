@@ -11,9 +11,10 @@ return [
     // not waiting before. The first check of a site never notifies.
     'notify_on_new_updates' => true,
 
-    // Whether the overview gets an entry in Vito's main navigation and opens inside Vito's layout. Vito has no
-    // hook for this, so a small script is added to its pages. Set to false to keep Vito's pages untouched; the
-    // overview stays reachable at /wordpress-overview and from the Features of servers and sites.
+    // Whether the overview gets an entry in Vito's main navigation and opens inside Vito's layout. From Vito 4.4 on
+    // the entry is Vito's own; a small script added to its pages shows the number and the frame (up to 4.3 it adds
+    // the entry, too). Set to false for neither; the overview stays reachable at /wordpress-overview and from the
+    // Features of servers and sites.
     'vito_navigation' => true,
 
     // Whether the database of a site is saved on its server before updates are installed. The files are in

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+
+- Vito 4.4: the entry "WordPress" is Vito's own navigation entry; the plugin no longer builds it from Vito's markup.
+  It leads to the overview's page and still opens it inside Vito's layout, with the number of sites with updates. Up
+  to Vito 4.3 nothing changes.
+
 ## 0.5.3
 
 - **Delete images without file**: per site, and for all sites with one button above the list. An article image whose

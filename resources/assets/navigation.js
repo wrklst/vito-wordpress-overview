@@ -5,10 +5,13 @@
  * they are. The overview itself runs in a frame of its own page, so neither side's styles or scripts can disturb
  * the other.
  *
- * Vito renders its pages with React and offers plugins no place in its navigation. Everything here is therefore
- * put in place after each render and borrows the markup of Vito's own entries to look native. If Vito's markup
- * changes and the navigation is not found, nothing happens: the overview stays reachable at its own address and
- * from the Features of every server and site. */
+ * From Vito 4.4 on, Vito shows the entry itself (data-native): it leads to the overview's own page, and this script
+ * only adds the number and opens the overview inside the layout instead. If the script fails, the entry still works.
+ *
+ * Up to Vito 4.3 there is no place for plugins in the navigation. The entry is then put in place after each render
+ * and borrows the markup of Vito's own entries to look native. If Vito's markup changes and the navigation is not
+ * found, nothing happens: the overview stays reachable at its own address and from the Features of every server and
+ * site. */
 (() => {
   'use strict';
 
@@ -18,6 +21,8 @@
 
   const OVERVIEW = me.dataset.overview;
   const SUMMARY = me.dataset.summary;
+  const PAGE = me.dataset.page;
+  const NATIVE = me.hasAttribute('data-native');
   const PARAM = 'wordpress-overview';
   const ITEM = 'data-wordpress-overview-item';
   const HOST = 'wordpress-overview-host';
@@ -43,39 +48,59 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
 
   const isOpen = () => new URLSearchParams(location.search).has(PARAM);
 
-  /** Vito's entry "Sites" in the main navigation; ours goes right after it. */
+  const pathOf = (link) => new URL(link.href, location.href).pathname.replace(/\/+$/, '');
+
+  /** The entry Vito shows for the plugin (from 4.4 on). */
+  function nativeEntry() {
+    for (const link of document.querySelectorAll('ul[data-slot="sidebar-menu"] a[href]')) {
+      if (pathOf(link) === PAGE) return link.closest('li');
+    }
+    return null;
+  }
+
+  /** Vito's entry "Sites" in the main navigation; ours goes right after it (up to 4.3). */
   function sitesEntry() {
     for (const link of document.querySelectorAll('ul[data-slot="sidebar-menu"] a[data-slot="sidebar-menu-button"]')) {
-      if (new URL(link.href, location.href).pathname.replace(/\/+$/, '').endsWith('/sites') && !link.closest(`[${ITEM}]`)) {
+      if (pathOf(link).endsWith('/sites') && !link.closest(`[${ITEM}]`)) {
         return link.closest('li');
       }
     }
     return null;
   }
 
+  function onClick(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    open();
+  }
+
+  /** Vito's own entry, with the number and the click that opens the overview in place. */
+  function nativeItem() {
+    const item = nativeEntry();
+    const link = item && item.querySelector('a');
+    if (!link) return null;
+    item.setAttribute(ITEM, '');
+    if (!link.querySelector('[data-count]')) link.insertAdjacentHTML('beforeend', '<span data-count></span>');
+    // React may put a new element in its place; that one gets the click, too.
+    if (!link.__wordpressOverview) {
+      link.__wordpressOverview = true;
+      link.addEventListener('click', onClick);
+    }
+    return item;
+  }
+
   function addEntry() {
-    const sites = sitesEntry();
-    if (!sites || !sites.parentElement) return;
+    let item;
 
-    let item = sites.parentElement.querySelector(`[${ITEM}]`);
-
-    if (!item) {
-      item = sites.cloneNode(true);
-      item.setAttribute(ITEM, '');
-      const link = item.querySelector('a');
-      if (!link) return;
-      link.removeAttribute('data-state');
-      link.title = 'WordPress';
-      link.setAttribute('aria-label', 'WordPress overview');
-      // Only the icon takes up room, as in Vito's own entries. A label would not fit and could be scrolled into view.
-      link.innerHTML = `${ICON}<span data-label>WordPress</span><span data-count></span>`;
-      link.addEventListener('click', (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        open();
-      });
-      sites.after(item);
+    if (NATIVE) {
+      item = nativeItem();
+      if (!item || !item.parentElement) return;
+    } else {
+      const sites = sitesEntry();
+      if (!sites || !sites.parentElement) return;
+      item = sites.parentElement.querySelector(`[${ITEM}]`) || createItem(sites);
+      if (!item) return;
     }
 
     // Only real changes are written: this runs after every change to the page, and writing would be one.
@@ -83,24 +108,42 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
     const count = item.querySelector('[data-count]');
     const number = summary && summary.outdated > 0 ? String(summary.outdated) : '';
     if (!link || !count) return;
-    if (link.getAttribute('href') !== withParam(true)) link.setAttribute('href', withParam(true));
+    // Vito's own entry keeps its address: it is where the link leads when this script is not there.
+    if (!NATIVE && link.getAttribute('href') !== withParam(true)) link.setAttribute('href', withParam(true));
     if (link.dataset.active !== String(isOpen())) link.dataset.active = String(isOpen());
     if (count.textContent !== number) count.textContent = number;
 
     // While the overview is open, the entry of the page underneath is not the active one.
+    const menu = item.parentElement;
     if (isOpen()) {
-      for (const other of sites.parentElement.querySelectorAll('a[data-active="true"]')) {
+      for (const other of menu.querySelectorAll('a[data-active="true"]')) {
         if (other !== link) {
           other.dataset.active = 'false';
           other.dataset.wordpressOverviewWasActive = '';
         }
       }
     } else {
-      for (const other of sites.parentElement.querySelectorAll('a[data-wordpress-overview-was-active]')) {
+      for (const other of menu.querySelectorAll('a[data-wordpress-overview-was-active]')) {
         other.dataset.active = 'true';
         delete other.dataset.wordpressOverviewWasActive;
       }
     }
+  }
+
+  /** Up to Vito 4.3: a copy of "Sites", made into ours. */
+  function createItem(sites) {
+    const item = sites.cloneNode(true);
+    item.setAttribute(ITEM, '');
+    const link = item.querySelector('a');
+    if (!link) return null;
+    link.removeAttribute('data-state');
+    link.title = 'WordPress';
+    link.setAttribute('aria-label', 'WordPress overview');
+    // Only the icon takes up room, as in Vito's own entries. A label would not fit and could be scrolled into view.
+    link.innerHTML = `${ICON}<span data-label>WordPress</span><span data-count></span>`;
+    link.addEventListener('click', onClick);
+    sites.after(item);
+    return item;
   }
 
   function withParam(on) {
@@ -159,7 +202,7 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
       scheduled = false;
       try {
         render();
-        if (sitesEntry()) loadSummary();
+        if (NATIVE ? nativeEntry() : sitesEntry()) loadSummary();
       } catch {
         // Vito's markup is not what this script expects. It stays out of the way.
       }

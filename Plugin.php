@@ -28,6 +28,9 @@ class Plugin extends AbstractPlugin
 
     public const string FEATURE = 'wordpress-overview';
 
+    /** Vito from 4.4 on. */
+    private const string NAVIGATION_ITEM = 'App\Plugins\RegisterNavigationItem';
+
     /**
      * The site types that can hold a WordPress installation. Whether one does is found out on the server.
      *
@@ -47,6 +50,7 @@ class Plugin extends AbstractPlugin
         RegisterCommand::make(CheckCommand::class)->register();
 
         $this->registerRoutes();
+        $this->registerNavigation();
         $this->registerFeatures();
         $this->registerSchedule();
 
@@ -67,6 +71,33 @@ class Plugin extends AbstractPlugin
     public function uninstall(): void
     {
         app(SchemaManager::class)->uninstall();
+    }
+
+    /**
+     * Whether Vito lists plugin entries in its own navigation (from 4.4 on). Up to 4.3 the navigation script adds the
+     * entry itself.
+     */
+    public static function hasNativeNavigation(): bool
+    {
+        return class_exists(self::NAVIGATION_ITEM);
+    }
+
+    /**
+     * The entry "WordPress" in Vito's main navigation, after "Sites". It leads to the overview's own page; the
+     * navigation script adds the number of sites with updates and opens the overview inside Vito's layout instead.
+     */
+    private function registerNavigation(): void
+    {
+        if (! self::hasNativeNavigation() || ! config('wordpress-overview.vito_navigation', true)) {
+            return;
+        }
+
+        $item = self::NAVIGATION_ITEM;
+
+        // Vito starts its plugins anew with an empty list, but a plugin that is started twice must not fail.
+        if (! array_key_exists(self::FEATURE, $item::get())) {
+            $item::make(self::FEATURE)->label('WordPress')->url('/'.Urls::PREFIX)->icon('newspaper')->order(160)->register();
+        }
     }
 
     private function registerRoutes(): void
