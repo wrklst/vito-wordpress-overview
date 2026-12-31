@@ -81,6 +81,11 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
     const link = item && item.querySelector('a');
     if (!link) return null;
     item.setAttribute(ITEM, '');
+    // Vito offers plugins only Lucide icons, which have no WordPress mark: the mark takes the place of the stand-in.
+    if (!link.querySelector('svg[data-wordpress-mark]')) {
+      const standIn = link.querySelector('svg');
+      if (standIn) standIn.outerHTML = ICON.replace('<svg ', '<svg data-wordpress-mark ');
+    }
     if (!link.querySelector('[data-count]')) link.insertAdjacentHTML('beforeend', '<span data-count></span>');
     // React may put a new element in its place; that one gets the click, too.
     if (!link.__wordpressOverview) {

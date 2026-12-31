@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5
+
+- Vito 4.4: the entry "WordPress" shows the WordPress mark again. Vito offers plugins only Lucide icons; the script puts
+  the mark in place of the stand-in, which stays if the script does not run.
+
 ## 0.5.4
 
 - Vito 4.4: the entry "WordPress" is Vito's own navigation entry; the plugin no longer builds it from Vito's markup.
